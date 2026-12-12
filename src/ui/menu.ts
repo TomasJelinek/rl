@@ -14,7 +14,7 @@ export interface MenuSection {
   items: MenuItem[];
 }
 
-/** The pop-up menu of orders (DESIGN.md section 9.3). One at a time. */
+/** The pop-up menu of orders (docs/DESIGN.md section 9.3). One at a time. */
 export class Menu {
   private readonly box = el('div', 'menu panel');
 

@@ -1,7 +1,7 @@
 import type { PersonDef } from '../sim/agent/character.ts';
 
 /**
- * The starter family (DESIGN.md section 11). Only Viktor lives in the house
+ * The starter family (docs/DESIGN.md section 11). Only Viktor lives in the house
  * so far; Hana, Ema and Tom move in at step 3.
  */
 export const NOVAKS: readonly PersonDef[] = [

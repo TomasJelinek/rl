@@ -6,7 +6,7 @@ import { el, setText } from './dom.ts';
 
 /**
  * Things that float over the 3D view: a thought bubble over each character
- * (DESIGN.md section 2) and a badge over each broken or filthy object.
+ * (docs/DESIGN.md section 2) and a badge over each broken or filthy object.
  */
 export class Overlays {
   private readonly layer = el('div', 'overlays');

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ball, box, cone, cyl, legs, rod } from './build.ts';
 
 /**
- * Procedural furniture: one function per object type (DESIGN.md section 3).
+ * Procedural furniture: one function per object type (docs/DESIGN.md section 3).
  *
  * Each model is built around the centre of its footprint, standing on y = 0,
  * with its front towards +z. One tile is one unit; a person is about 1.5 tall.

@@ -15,7 +15,7 @@ const MAX_TICKS_PER_ADVANCE = 240;
  */
 export class Ticker {
   speed: Speed = 1;
-  /** While set, an unpaused game runs at the top speed: the fast night (DESIGN.md section 2). */
+  /** While set, an unpaused game runs at the top speed: the fast night (docs/DESIGN.md section 2). */
   fastForward = false;
   private pending = 0;
 

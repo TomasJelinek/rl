@@ -50,6 +50,7 @@ src/
   audio/            voice blips
 tests/              unit tests and soak tests
 tools/              text console, data linter, sentence sampler, balance report
+docs/               this plan and the design (DESIGN.md)
 ```
 
 ## 3. Engineering rules

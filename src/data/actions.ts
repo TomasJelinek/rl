@@ -1,7 +1,7 @@
 import type { ActionDef } from '../sim/agent/actions.ts';
 
 /**
- * What each object offers (DESIGN.md section 3: every object advertises).
+ * What each object offers (docs/DESIGN.md section 3: every object advertises).
  * `effects` are totals over the whole action. Tuning lives here, not in code.
  */
 const SEATS = ['sofa', 'armchair'];

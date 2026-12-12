@@ -9,7 +9,7 @@ import { floorTexture, plasterTexture } from './textures.ts';
 /** Height of one storey, in tiles. */
 export const LEVEL_HEIGHT = 2.6;
 const WALL_FULL = 2.3;
-/** "Walls facing the camera are cut down to knee height" (DESIGN.md section 2). */
+/** "Walls facing the camera are cut down to knee height" (docs/DESIGN.md section 2). */
 const WALL_CUT = 0.42;
 const WALL_THICK = 0.14;
 const FENCE_HEIGHT = 0.55;

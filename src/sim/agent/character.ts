@@ -3,7 +3,7 @@ import type { TilePos } from '../world/types.ts';
 import type { PoseKind } from './actions.ts';
 import type { Need, Needs } from './needs.ts';
 
-/** Tiles per tick. Three tiles per real second at 1x (DESIGN.md section 17). */
+/** Tiles per tick. Three tiles per real second at 1x (docs/DESIGN.md section 17). */
 export const WALK_SPEED = 0.15;
 /** Stairs are slower than flat floor (section 6.4). */
 export const STAIR_SPEED = 0.075;
@@ -35,7 +35,7 @@ export interface PersonDef {
   needs: Needs;
 }
 
-/** A passing reason to feel better or worse (DESIGN.md section 4.7). */
+/** A passing reason to feel better or worse (docs/DESIGN.md section 4.7). */
 export interface Moodlet {
   id: string;
   label: string;
