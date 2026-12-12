@@ -1059,7 +1059,7 @@ Only mechanics are borrowed. Setting, characters, look and content are our own.
 
 ## 18. Roadmap
 
-The build order, with the tasks and a test for each step, is in [IMPLEMENTATION.md](IMPLEMENTATION.md). In short:
+The build order, with the tasks and a test for each step, is in [implementation.md](implementation.md). In short:
 
 | Phase | Steps | Result |
 |---|---|---|

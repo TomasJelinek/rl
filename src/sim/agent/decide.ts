@@ -15,7 +15,7 @@ export const MIN_SCORE = 3;
 const NOISE = 3;
 /** Walking speed, for estimating how long an errand takes. */
 const TILES_PER_MINUTE = 3;
-/** Bedtime is a duty that is due at night (docs/DESIGN.md section 5). */
+/** Bedtime is a duty that is due at night (docs/design.md section 5). */
 const BEDTIME_BONUS = 25;
 /** By day, bed is only for the exhausted. */
 const EXHAUSTED = 25;
@@ -120,7 +120,7 @@ function nearest(world: World, dist: Float64Array, tiles: readonly TilePos[]): n
 
 /**
  * Scores every advert the character could act on, best first
- * (docs/DESIGN.md section 5). Hobbies, personality, habits, desires and company
+ * (docs/design.md section 5). Hobbies, personality, habits, desires and company
  * join the formula in later steps.
  */
 export function weigh(world: World, catalog: ActionCatalog, rng: Rng, tick: number, c: Character): Option[] {

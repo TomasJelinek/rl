@@ -16,7 +16,7 @@ const NEWS_SECONDS = 7;
  * status line and tooltip. It reads the simulation and never changes it.
  */
 export class Hud {
-  /** Whether the night runs fast while everyone is asleep (docs/DESIGN.md section 2). */
+  /** Whether the night runs fast while everyone is asleep (docs/design.md section 2). */
   fastNight = true;
 
   private readonly date = el('div', 'date');

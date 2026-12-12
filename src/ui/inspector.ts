@@ -39,7 +39,7 @@ interface NeedRow {
 }
 
 /**
- * The Inspector's front page (docs/DESIGN.md section 9.2): who this is, what they
+ * The Inspector's front page (docs/design.md section 9.2): who this is, what they
  * are doing and why, their needs, their mood, and what they just weighed.
  * It only reads the simulation.
  */

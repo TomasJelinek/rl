@@ -1,7 +1,7 @@
 import type { MapData } from '../../sim/world/types.ts';
 
 /**
- * The Novak house (docs/DESIGN.md sections 3 and 11).
+ * The Novak house (docs/design.md sections 3 and 11).
  *
  * The lot is 22 x 18 tiles. The house stands on x 3..14, y 3..12 and has a
  * cellar, a ground floor and an upstairs. x grows east, y grows south.

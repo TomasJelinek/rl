@@ -36,7 +36,7 @@ const SIT_DROP = 0.5;
 const PICK_GEOMETRY = new THREE.CylinderGeometry(0.34, 0.34, 1.6, 8);
 
 /**
- * A chunky figure: capsule body, sphere head, box limbs (docs/DESIGN.md section 17).
+ * A chunky figure: capsule body, sphere head, box limbs (docs/design.md section 17).
  * It faces +z and stands on y = 0. Limbs hang from pivots so they can swing.
  */
 export function buildCharacter(look: Look): CharacterModel {

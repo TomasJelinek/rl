@@ -13,7 +13,7 @@ import { World } from './world/world.ts';
  * commands and one queue, so a game can be recorded and replayed.
  */
 export type Command =
-  /** The Voice orders a character to do something at an object (docs/DESIGN.md section 9.3). */
+  /** The Voice orders a character to do something at an object (docs/design.md section 9.3). */
   | { type: 'do'; character: number; object: number; action: string }
   | { type: 'walk-to-tile'; character: number; target: TilePos }
   | { type: 'walk-to-object'; character: number; object: number }

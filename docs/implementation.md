@@ -1,6 +1,6 @@
 # Household — implementation plan
 
-How to build the game described in [DESIGN.md](DESIGN.md). Section numbers below refer to that document.
+How to build the game described in [design.md](design.md). Section numbers below refer to that document.
 
 ## Progress and running it
 
@@ -50,7 +50,7 @@ src/
   audio/            voice blips
 tests/              unit tests and soak tests
 tools/              text console, data linter, sentence sampler, balance report
-docs/               this plan and the design (DESIGN.md)
+docs/               this plan and the design (design.md)
 ```
 
 ## 3. Engineering rules

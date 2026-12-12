@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR } from '../src/sim/core/calendar.ts';
 import { novakSim } from './helpers.ts';
 
-/** 30x speed is 600 ticks per real second (docs/IMPLEMENTATION.md, performance budget). */
+/** 30x speed is 600 ticks per real second (docs/implementation.md, performance budget). */
 const TICK_BUDGET_PER_SECOND = 600;
 
 describe('soak test', () => {

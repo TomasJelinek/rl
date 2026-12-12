@@ -196,7 +196,7 @@ export interface WorldObject {
   facing: Dir;
   /** Where a character can stand to use it. */
   useTiles: TilePos[];
-  // --- State that changes during the game (docs/DESIGN.md section 3).
+  // --- State that changes during the game (docs/design.md section 3).
   /** The character using it or on their way to it, or null. */
   user: number | null;
   /** 0 is spotless, 100 is filthy. */

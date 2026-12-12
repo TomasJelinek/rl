@@ -1,6 +1,6 @@
 import { TICKS_PER_GAME_HOUR } from '../core/calendar.ts';
 
-/** The eight needs (docs/DESIGN.md section 4.3). Each runs from 0 (desperate) to 100 (satisfied). */
+/** The eight needs (docs/design.md section 4.3). Each runs from 0 (desperate) to 100 (satisfied). */
 export const NEEDS = ['hunger', 'thirst', 'bladder', 'bowel', 'energy', 'hygiene', 'fun', 'social'] as const;
 export type Need = (typeof NEEDS)[number];
 export type Needs = Record<Need, number>;
@@ -40,7 +40,7 @@ export function decayPerTick(need: Need): number {
 
 /**
  * How much a need matters right now, 0..1. Non-linear: at 80 it barely
- * registers, at 15 it dominates everything (docs/DESIGN.md section 5).
+ * registers, at 15 it dominates everything (docs/design.md section 5).
  */
 export function urgency(value: number): number {
   const lack = Math.min(1, Math.max(0, (100 - value) / 100));

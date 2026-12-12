@@ -13,7 +13,7 @@ export interface MoodletDef {
 
 /**
  * Something a character can do at an object: the object's advert
- * (docs/DESIGN.md section 3) together with how the action plays out.
+ * (docs/design.md section 3) together with how the action plays out.
  */
 export interface ActionDef {
   id: string;
@@ -57,7 +57,7 @@ export interface ActionDef {
   breakChance?: number;
 }
 
-/** Actions every object offers (docs/DESIGN.md section 9.3, generic verbs). */
+/** Actions every object offers (docs/design.md section 9.3, generic verbs). */
 export const LOOK: ActionDef = {
   id: 'look',
   label: 'Stare at {name}',

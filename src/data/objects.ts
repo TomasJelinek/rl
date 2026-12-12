@@ -1,7 +1,7 @@
 import type { ObjectTypeDef } from '../sim/world/types.ts';
 
 /**
- * Every object of the house (docs/DESIGN.md section 3).
+ * Every object of the house (docs/design.md section 3).
  * Sizes are the footprint in tiles when the object faces north or south.
  * Adverts and concepts are added in later steps.
  */

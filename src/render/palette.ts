@@ -1,6 +1,6 @@
 import type { FloorType } from '../sim/world/types.ts';
 
-/** A warm, earthy palette (docs/DESIGN.md section 2). Each floor's colour is the base of its texture. */
+/** A warm, earthy palette (docs/design.md section 2). Each floor's colour is the base of its texture. */
 export const FLOOR_COLORS: Record<FloorType, number> = {
   wood: 0xb98a5a,
   planks: 0xa97a4c,
