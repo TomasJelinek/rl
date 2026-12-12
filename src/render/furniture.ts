@@ -259,6 +259,27 @@ const BUILDERS: Record<string, Builder> = {
     box(g, 0x3a3a42, 0.2, 0.44, 0.44, 0.66, 0.74, -0.2);
     box(g, 0xe8c84a, 0.2, 0.24, 0.02, 0.5, 0.74, 0.0);
   },
+  guitar(g) {
+    // A guitar on its stand.
+    box(g, DARK, 0.4, 0.04, 0.3, 0, 0, -0.15);
+    box(g, DARK, 0.04, 0.5, 0.04, 0, 0.04, -0.25);
+    const body = cyl(g, 0xc8792f, 0.2, 0.08, 0, 0.42, -0.14, 12);
+    body.rotation.x = Math.PI / 2 - 0.2;
+    const top = cyl(g, 0xc8792f, 0.14, 0.08, 0, 0.68, -0.2, 12);
+    top.rotation.x = Math.PI / 2 - 0.2;
+    box(g, WOOD_DARK, 0.06, 0.6, 0.04, 0, 0.75, -0.26);
+    box(g, DARK, 0.1, 0.12, 0.04, 0, 1.35, -0.3);
+  },
+  shoe_rack(g) {
+    box(g, WOOD, 0.8, 0.04, 0.36, 0, 0.12, -0.25);
+    box(g, WOOD, 0.8, 0.04, 0.36, 0, 0.42, -0.25);
+    for (const x of [-0.38, 0.38]) box(g, WOOD_DARK, 0.04, 0.5, 0.36, x, 0, -0.25);
+    // Trainers on top, boots below.
+    box(g, 0xe85d75, 0.14, 0.09, 0.26, -0.2, 0.46, -0.24);
+    box(g, 0xe85d75, 0.14, 0.09, 0.26, 0.0, 0.46, -0.24);
+    box(g, 0x4a4038, 0.15, 0.16, 0.26, 0.2, 0.16, -0.24);
+    box(g, 0x2f6f4f, 0.14, 0.1, 0.24, -0.15, 0.16, -0.24);
+  },
   toys(g) {
     box(g, 0xd9534a, 0.2, 0.2, 0.2, -0.2, 0, -0.15);
     box(g, 0x4a8fd9, 0.2, 0.2, 0.2, 0.02, 0, -0.2);

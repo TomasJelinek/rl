@@ -8,12 +8,17 @@ import { World } from '../src/sim/world/world.ts';
 
 /** The Novak house with Viktor doing only what he is told: for walking tests. */
 export function novakSim(seed = 1): Sim {
-  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy: false });
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed, autonomy: false });
 }
 
 /** The Novak house with Viktor living by himself. */
 export function livingSim(seed = 1): Sim {
-  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed });
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed });
+}
+
+/** The whole family at home. */
+export function familySim(seed = 1, autonomy = true): Sim {
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy });
 }
 
 export function novakWorld(): World {

@@ -25,7 +25,7 @@ Two things, in tension:
 
 - **Isometric view** of a tile grid, rendered in 3D with a fixed-angle camera that rotates in 90° steps and zooms. A straight top-down three-quarter view is available as a setting.
 - **Look:** warm and cosy: an earthy palette, textured floors and walls, soft shadows, chunky readable characters, buildings shown as open cutaways with no ceilings. Walls facing the camera are cut down to knee height.
-- **Floors:** cellar, ground floor, upstairs. A floor switcher shows one level at a time; characters on other levels appear as faded markers.
+- **Floors:** a house has at most three levels: cellar, ground floor, upstairs. The view stays calm: a floor switcher shows one level at a time. People on the other levels appear as **ghosts**: faint flat shapes in their own colour, standing where they really are, with a small arrow (up or down) and their initial in place of a thought bubble. Clicking a ghost picks that person. With **Follow** on, the view changes floor when the picked person does, and the camera moves only when they walk out of the middle of the screen. **Peek** (hold X) fades the floor on screen and shows the one below it underneath in muted colours, so one glance takes in two floors; letting go brings the plain view back.
 - **Thought bubble** above the head: an icon for what the character is pursuing (fork, toilet, bed, gamepad, heart).
 - **Speech bubble:** one short generated English sentence. The reply appears in the listener's own bubble.
 - **Top bar:** weekday, season, year, clock and a running day count ("Monday · Spring · Year 1 · 06:00 · Day 1"); play, pause and speed buttons; and summary numbers: population, average Stress, household money.

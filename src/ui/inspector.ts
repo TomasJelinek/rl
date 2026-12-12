@@ -3,6 +3,7 @@ import { describe } from '../sim/agent/life.ts';
 import { CRITICAL, NEEDS, NEED_INFO, type Need } from '../sim/agent/needs.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
+import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine } from './words.ts';
 
 /** How many of the options a character weighed are shown. */
 const SHOWN_OPTIONS = 3;
@@ -38,10 +39,26 @@ interface NeedRow {
   row: HTMLElement;
 }
 
+/** A bar with its number and a word for it: Stress and Shame. */
+interface Meter {
+  row: HTMLElement;
+  fill: HTMLElement;
+  value: HTMLElement;
+  word: HTMLElement;
+}
+
+interface RelationRow {
+  fill: HTMLElement;
+  value: HTMLElement;
+}
+
 /**
- * The Inspector's front page (docs/design.md section 9.2): who this is, what they
- * are doing and why, their needs, their mood, and what they just weighed.
- * It only reads the simulation.
+ * The Inspector's front page (docs/design.md section 2.1): who this is, what they
+ * are doing and why, their needs, their mood, Stress and Shame, how they stand
+ * with the others, and what they just weighed. It only reads the simulation.
+ *
+ * Every section folds away at a click on its heading, and the panel scrolls
+ * if it is still taller than the window.
  */
 export class Inspector {
   private readonly box = el('div', 'inspector panel');
@@ -50,22 +67,31 @@ export class Inspector {
   private readonly hair = el('div', 'p-hair');
   private readonly name = el('div', 'who-name');
   private readonly about = el('div', 'who-about');
+  private readonly hook = el('div', 'who-hook');
   private readonly doing = el('div', 'doing');
   private readonly why = el('div', 'why');
   private readonly progress = el('div', 'fill');
   private readonly progressBar = el('div', 'bar progress');
   private readonly sentence = el('div', 'sentence');
+  private readonly states = el('div', 'states');
   private readonly needs = new Map<Need, NeedRow>();
   private readonly mood = el('div', 'mood-line');
+  private readonly stress: Meter;
+  private readonly shame: Meter;
   private readonly reasons = el('div', 'reasons');
+  private readonly family = el('div', 'family');
+  private readonly relations = new Map<number, RelationRow>();
   private readonly options = el('div', 'options');
   private shownFor = -1;
+  private lastStates = '';
   private lastReasons = '';
   private lastOptions = '';
   private readonly sim: Sim;
+  private readonly onPick: (id: number) => void;
 
-  constructor(root: HTMLElement, sim: Sim, onClose: () => void) {
+  constructor(root: HTMLElement, sim: Sim, onClose: () => void, onPick: (id: number) => void = () => {}) {
     this.sim = sim;
+    this.onPick = onPick;
 
     const header = el('div', 'who');
     const portrait = el('div', 'portrait');
@@ -77,12 +103,14 @@ export class Inspector {
     close.addEventListener('click', onClose);
     header.append(portrait, text, close);
 
+    const how = el('div', 'how');
+    how.append(this.sentence, this.states);
+
     this.progressBar.append(this.progress);
     const now = el('div', 'section');
     now.append(this.doing, this.why, this.progressBar);
 
-    const needs = el('div', 'section');
-    needs.append(el('div', 'label', 'Needs'));
+    const needs = el('div', 'needs');
     for (const need of NEEDS) {
       const row = el('div', 'need');
       const bar = el('div', 'bar');
@@ -94,13 +122,21 @@ export class Inspector {
       this.needs.set(need, { fill, value, row });
     }
 
-    const mood = el('div', 'section');
-    mood.append(el('div', 'label', 'Mood'), this.mood, this.reasons);
+    this.stress = meter('Stress', true);
+    this.shame = meter('Shame', false);
+    const feelings = el('div', 'feelings');
+    feelings.append(this.mood, this.stress.row, this.shame.row, this.reasons);
 
-    const options = el('div', 'section');
-    options.append(el('div', 'label', 'Weighed just now'), this.options);
-
-    this.box.append(header, this.sentence, now, needs, mood, options);
+    this.box.append(
+      header,
+      this.hook,
+      how,
+      now,
+      section('Needs', needs),
+      section('Mood', feelings),
+      section('Family', this.family),
+      section('Weighed just now', this.options),
+    );
     this.box.hidden = true;
     root.append(this.box);
   }
@@ -116,14 +152,25 @@ export class Inspector {
     this.box.hidden = false;
     if (this.shownFor !== c.id) {
       this.shownFor = c.id;
+      this.box.style.setProperty('--who', css(c.color));
       this.shirt.style.background = css(c.look.shirt);
       this.head.style.background = css(c.look.skin);
       this.hair.style.background = css(c.look.hair);
       setText(this.name, `${c.name} ${c.surname}`);
       setText(this.about, `${c.age} · ${c.job}`);
+      setText(this.hook, whoLine(c));
+      this.buildFamily(c);
     }
 
     setText(this.sentence, summary(c));
+    // Only when they apply: a meltdown, an illness, too much or too little energy.
+    const states = conditions(c);
+    const statesKey = states.join('|');
+    if (statesKey !== this.lastStates) {
+      this.lastStates = statesKey;
+      this.states.replaceChildren(...states.map((line) => el('div', 'state', line)));
+    }
+
     setText(this.doing, `${c.name} is ${describe(this.sim, c)}.`);
     const task = c.task;
     setText(this.why, task ? `Why: ${task.why}` : 'Why: nothing needs doing');
@@ -145,9 +192,14 @@ export class Inspector {
     }
 
     setText(this.mood, `${signed(c.mood)} · ${moodWord(c.mood)}`);
-    // The reasons: how the needs stand on average, then every passing feeling.
+    showMeter(this.stress, c.stress, stressWord(c.stress), c.stress >= 75 ? 'fill high' : c.stress >= 50 ? 'fill raised' : c.stress >= 25 ? 'fill some' : 'fill');
+    showMeter(this.shame, c.shame, shameWord(c.shame), 'fill shame');
+    // The reasons: how the needs stand on average, then every passing feeling,
+    // then what Stress and Shame take away.
     const reasons: [string, string][] = [['how the needs stand', signed((needsSum / NEEDS.length - 50) * 2)]];
     for (const m of c.moodlets) reasons.push([m.label, signed(m.value)]);
+    if (c.stress >= 2.5) reasons.push(['the strain', signed(-c.stress * 0.2)]);
+    if (c.shame >= 3.4) reasons.push(['the shame', signed(-c.shame * 0.15)]);
     const reasonsKey = reasons.map((r) => r.join(':')).join('|');
     if (reasonsKey !== this.lastReasons) {
       this.lastReasons = reasonsKey;
@@ -160,15 +212,25 @@ export class Inspector {
       );
     }
 
+    for (const [id, row] of this.relations) {
+      const affinity = Math.round(c.relations[id]?.affinity ?? 0);
+      // The bar starts in the middle: liking grows to the right, dislike to the left.
+      row.fill.style.left = `${affinity >= 0 ? 50 : 50 + affinity / 2}%`;
+      row.fill.style.width = `${Math.abs(affinity) / 2}%`;
+      const state = affinity < 0 ? 'fill cold' : 'fill';
+      if (row.fill.className !== state) row.fill.className = state;
+      setText(row.value, signed(affinity));
+    }
+
     const shown = c.options.slice(0, SHOWN_OPTIONS);
-    const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.action}`;
+    const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.person}:${task?.action}`;
     if (optionsKey !== this.lastOptions) {
       this.lastOptions = optionsKey;
       if (shown.length === 0) this.options.replaceChildren(el('div', 'option none', 'Nothing yet.'));
       else {
         this.options.replaceChildren(
           ...shown.map((o) => {
-            const chosen = task !== null && task.object === o.object && task.action === o.action;
+            const chosen = task !== null && task.object === o.object && task.person === o.person && task.action === o.action;
             const row = el('div', chosen ? 'option chosen' : 'option');
             row.append(el('span', 'option-label', `${chosen ? '▸ ' : ''}${o.label}`), el('span', 'option-why', o.why), el('span', 'option-score', o.score.toFixed(1)));
             return row;
@@ -177,4 +239,64 @@ export class Inspector {
       }
     }
   }
+
+  /** One row for each of the others: name in their colour, what they are to this person, and how well liked. */
+  private buildFamily(c: Character): void {
+    this.relations.clear();
+    const rows: HTMLElement[] = [];
+    for (const other of this.sim.characters) {
+      const relation = c.relations[other.id];
+      if (!relation) continue;
+      const row = el('button', 'relation');
+      row.title = `Show ${other.name}`;
+      row.style.setProperty('--who', css(other.color));
+      const bar = el('div', 'bar affinity');
+      const fill = el('div', 'fill');
+      const value = el('div', 'need-value');
+      bar.append(fill);
+      row.append(el('span', 'relation-name', other.name), el('span', 'relation-role', relation.role), bar, value);
+      row.addEventListener('click', () => this.onPick(other.id));
+      this.relations.set(other.id, { fill, value });
+      rows.push(row);
+    }
+    if (rows.length === 0) rows.push(el('div', 'option none', 'Nobody yet.'));
+    this.family.replaceChildren(...rows);
+  }
+}
+
+/** A part of the panel under a heading. A click on the heading folds it away. */
+function section(title: string, content: HTMLElement): HTMLElement {
+  const box = el('div', 'section');
+  const heading = el('button', 'label fold', title);
+  heading.title = 'Fold away or open';
+  heading.addEventListener('click', () => box.classList.toggle('closed'));
+  box.append(heading, content);
+  return box;
+}
+
+function meter(name: string, steps: boolean): Meter {
+  const row = el('div', 'meter');
+  const bar = el('div', 'bar');
+  const fill = el('div', 'fill');
+  const value = el('div', 'need-value');
+  const word = el('div', 'meter-word');
+  bar.append(fill);
+  // The steps of the Stress table (section 4.7), marked faintly.
+  if (steps) {
+    for (const step of STRESS_STEPS) {
+      const tick = el('i', 'tick');
+      tick.style.left = `${step}%`;
+      bar.append(tick);
+    }
+  }
+  row.append(el('div', 'need-name', name), bar, value, word);
+  return { row, fill, value, word };
+}
+
+function showMeter(meter: Meter, amount: number, word: string, state: string): void {
+  const shown = Math.round(amount);
+  meter.fill.style.width = `${shown}%`;
+  if (meter.fill.className !== state) meter.fill.className = state;
+  setText(meter.value, String(shown));
+  setText(meter.word, word);
 }

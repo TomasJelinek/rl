@@ -4,11 +4,13 @@ How to build the game described in [design.md](design.md). Section numbers below
 
 ## Progress and running it
 
-Steps 0, 1 and 2 are built. Step 3 is next.
+Steps 0 to 3 are built. Step 4 is next.
 
-What can be seen and done so far: Viktor lives alone in the house and looks after himself. Click him to open the Inspector (needs, mood and its reasons, what he is doing and why, the options he just weighed). Right-click any object to give him an order or to meddle with the object (break it, mend it, make it filthy); right-click the floor to send him there. The night runs fast while he sleeps.
+What can be seen and done so far: the four Novaks live in the house and look after themselves, each in their own way. They share and queue for things, lock the bathroom, get on each other's nerves, fall ill, have mishaps, and melt down when it all gets too much. Click a person (or press 1 to 4) to open the Inspector: needs, mood and its reasons, Stress and Shame, how they stand with the family, what they are doing and why, the options they just weighed. Right-click an object to give the picked person an order or to meddle with the object; right-click another person for a chat, a hug, a row, a prank or comfort; right-click the floor to send them there. C opens the Chronicle, F follows the picked person from floor to floor, and holding X peeks at the floor below. The night runs fast while everyone sleeps.
 
-Changes from the plan: the low-resolution pixel pass was tried in step 0 and dropped. The game is drawn smooth, with textures painted in code and soft shadows.
+Changes from the plan: the low-resolution pixel pass was tried in step 0 and dropped. The game is drawn smooth, with textures painted in code and soft shadows. Houses stay at three levels at most (cellar, ground floor, one floor above); people on other floors show as faint ghosts with a name tag, so no floor has to be hidden to find someone.
+
+Notes from step 3: in seven unattended days every week has a bathroom queue, mishaps, sickness, rows and pranks; a meltdown happens in most weeks, not all (the tests assert at least two weeks out of four). Seeing someone goes through furniture and open doors but not through walls and shut doors; walking lines are a different check.
 
 | Command | What it does |
 |---|---|
@@ -16,7 +18,7 @@ Changes from the plan: the low-resolution pixel pass was tried in step 0 and dro
 | `npm run dev` | Starts the game at http://localhost:5173 |
 | `npm test` | Runs the unit tests and the soak test |
 | `npm run console -- --days 1` | Runs the simulation in the terminal with no graphics |
-| `npm run balance -- --days 3` | Reports how each character spent their days: hours per activity, lowest needs, mood |
+| `npm run balance -- --days 7 --seed 3` | Reports how each character spent their days: hours per activity, lowest needs, mood, Stress, how they stand with each other, and what the Chronicle holds (`--chronicle` prints it, `--all` lists every activity) |
 | `npm run build` | Type-checks and builds the page into `dist/` |
 
 ## 1. Approach

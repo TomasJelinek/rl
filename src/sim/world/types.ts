@@ -60,6 +60,10 @@ export interface RoomData {
   /** Outdoor rooms have no walls between each other and a fence at the lot edge. */
   outdoor?: boolean;
   access?: AccessRule;
+  /** A bathroom or toilet: one person at a time, behind a locked door (section 6.1). */
+  bathroom?: boolean;
+  /** The names of the people whose room this is. */
+  owners?: string[];
   rects: Rect[];
   /** Areas with a different floor, such as a garden path. */
   patches?: { floor: FloorType; rects: Rect[] }[];
@@ -139,6 +143,8 @@ export interface ObjectTypeDef {
   wallMounted?: boolean;
   /** Can break with use, and then needs a repair. */
   breakable?: boolean;
+  /** How many people can use it at once: two in a double bed, three on the sofa. Default 1. */
+  capacity?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +159,13 @@ export interface Room {
   floor: FloorType;
   outdoor: boolean;
   access: AccessRule;
+  bathroom: boolean;
+  owners: string[];
+  // --- State that changes during the game.
+  /** Who has the bathroom, or is on the way to it. */
+  user: number | null;
+  /** Who is waiting outside for it, first come first served. */
+  queue: number[];
 }
 
 export interface Door {
@@ -164,6 +177,8 @@ export interface Door {
   y: number;
   side: Dir;
   state: DoorState;
+  /** The character who locked it from inside (a bathroom in use), or null. */
+  lockedBy: number | null;
   /** The two tiles the door joins. */
   a: TilePos;
   b: TilePos;
@@ -197,8 +212,8 @@ export interface WorldObject {
   /** Where a character can stand to use it. */
   useTiles: TilePos[];
   // --- State that changes during the game (docs/design.md section 3).
-  /** The character using it or on their way to it, or null. */
-  user: number | null;
+  /** The characters using it or on their way to it. Never more than the type's capacity. */
+  users: number[];
   /** 0 is spotless, 100 is filthy. */
   dirt: number;
   broken: boolean;

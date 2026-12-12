@@ -3,11 +3,14 @@ import { NOVAKS } from './data/families.ts';
 import { NOVAK_HOUSE } from './data/maps/novak-house.ts';
 import { OBJECT_TYPES } from './data/objects.ts';
 import { GameView, type Pick } from './render/view.ts';
-import { DIRTY, WORTH_CLEANING } from './sim/agent/actions.ts';
+import { DIRTY, SOCIAL_ACTIONS, WORTH_CLEANING } from './sim/agent/actions.ts';
+import { isFree } from './sim/agent/decide.ts';
+import { describe } from './sim/agent/life.ts';
 import { fill } from './sim/core/text.ts';
-import { Ticker } from './sim/core/ticker.ts';
+import { SPEEDS, Ticker } from './sim/core/ticker.ts';
 import { Sim } from './sim/sim.ts';
 import type { WorldObject } from './sim/world/types.ts';
+import { ChroniclePanel } from './ui/chronicle.ts';
 import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
 import { Menu, type MenuSection } from './ui/menu.ts';
@@ -19,8 +22,13 @@ const ticker = new Ticker();
 const view = new GameView(document.getElementById('view')!, sim.world);
 const ui = document.getElementById('ui')!;
 const overlays = new Overlays(ui, sim, view);
-const hud = new Hud(ui, sim, view, ticker);
-const inspector = new Inspector(ui, sim, () => select(null));
+const chronicle = new ChroniclePanel(ui, sim, show);
+const hud = new Hud(ui, sim, view, ticker, {
+  pick: show,
+  toggleChronicle: () => chronicle.toggle(),
+  chronicleOpen: () => chronicle.isOpen,
+});
+const inspector = new Inspector(ui, sim, () => select(null), show);
 const menu = new Menu(ui);
 
 /** Picks a character to look at and give orders to, or nobody. */
@@ -28,6 +36,20 @@ function select(id: number | null): void {
   view.selected = id;
   const c = id === null ? undefined : sim.characters[id];
   if (c && c.level !== view.level) view.setLevel(c.level);
+}
+
+/** Picks a character and brings them into view: their floor, and the camera over to them. */
+function show(id: number): void {
+  const c = sim.characters[id];
+  if (!c) return;
+  select(id);
+  view.centreOn(c.x, c.y);
+}
+
+/** One step slower or faster, without passing through pause. */
+function changeSpeed(step: 1 | -1): void {
+  const index = SPEEDS.indexOf(ticker.speed) + step;
+  if (index >= 1 && index < SPEEDS.length) ticker.speed = SPEEDS[index]!;
 }
 
 function objectState(object: WorldObject): string {
@@ -41,10 +63,27 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
   const c = view.selected === null ? undefined : sim.characters[view.selected];
   const object = pick.object;
 
+  // Another person: what the picked one can do to them (section 4.8).
+  const other = pick.character === null ? undefined : sim.characters[pick.character];
+  if (c && other) {
+    const reason = c.meltdown ? 'in no state to listen' : other.pose.asleep ? 'asleep' : null;
+    menu.open(clientX, clientY, `${other.name} ${other.surname}`, [
+      {
+        heading: `${c.name}, …`,
+        items: SOCIAL_ACTIONS.map((action) => ({
+          label: `${action.icon} ${action.label.replace('{name}', other.name)}`,
+          ...(reason ? { note: reason, disabled: true } : {}),
+          run: () => sim.enqueue({ type: 'do-to', character: c.id, target: other.id, action: action.id }),
+        })),
+      },
+    ]);
+    return;
+  }
+
   if (object) {
     const sections: MenuSection[] = [];
     if (c) {
-      const taken = object.user !== null && object.user !== c.id;
+      const taken = !isFree(object, c.id);
       sections.push({
         heading: `${c.name}, …`,
         items: sim.catalog.menu(object).map(({ action, blocked }) => {
@@ -105,7 +144,7 @@ view.canvas.addEventListener('pointermove', (event) => {
   view.canvas.style.cursor = pick.character !== null ? 'pointer' : '';
   if (pick.character !== null) {
     const c = sim.characters[pick.character]!;
-    hud.showTooltip(`${c.name} ${c.surname}`, event.clientX, event.clientY);
+    hud.showTooltip(`${c.name} ${c.surname}: ${describe(sim, c)}`, event.clientX, event.clientY);
   } else if (pick.object) hud.showTooltip(`${pick.object.type.name}${objectState(pick.object)}`, event.clientX, event.clientY);
   else if (pick.tile) {
     const room = sim.world.roomAtTile(pick.tile.level, pick.tile.x, pick.tile.y);
@@ -128,10 +167,12 @@ view.canvas.addEventListener('contextmenu', (event) => {
   event.preventDefault();
   hud.showTooltip(null);
   const pick = view.pick(event.clientX, event.clientY);
-  if (pick.character !== null) {
+  if (pick.character === null || (view.selected !== null && pick.character !== view.selected)) openMenu(pick, event.clientX, event.clientY);
+  else {
+    // Nobody is picked yet, or it is the picked one again.
     menu.close();
     select(pick.character);
-  } else openMenu(pick, event.clientX, event.clientY);
+  }
 });
 // A click anywhere else on the page closes the menu.
 window.addEventListener('pointerdown', (event) => {
@@ -149,20 +190,29 @@ view.canvas.addEventListener(
 
 // --- Keyboard.
 const held = new Set<string>();
+/** Peeking with X: held down it lasts as long as the key; a quick tap keeps it on until the next press. */
+const TAP_MS = 300;
+let peekKeyAt = 0;
+let peekWasOn = false;
 window.addEventListener('keydown', (event) => {
   if (event.repeat && !event.key.startsWith('Arrow')) return;
+  // The number keys pick a person. By where the key is, so it works on any keyboard layout.
+  const digit = /^Digit([1-9])$/.exec(event.code);
+  if (digit && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    const id = Number(digit[1]) - 1;
+    if (id < sim.characters.length) show(id);
+    event.preventDefault();
+    return;
+  }
   switch (event.key) {
     case ' ':
       ticker.speed = ticker.speed === 0 ? 1 : 0;
       break;
-    case '1':
-      ticker.speed = 1;
+    case ',':
+      changeSpeed(-1);
       break;
-    case '2':
-      ticker.speed = 5;
-      break;
-    case '3':
-      ticker.speed = 30;
+    case '.':
+      changeSpeed(1);
       break;
     case 'q':
     case 'Q':
@@ -186,9 +236,25 @@ window.addEventListener('keydown', (event) => {
     case 'O':
       view.showPaths = !view.showPaths;
       break;
+    case 'f':
+    case 'F':
+      view.follow = !view.follow;
+      break;
+    case 'c':
+    case 'C':
+      chronicle.toggle();
+      break;
+    case 'x':
+    case 'X':
+      // Nothing lies below the cellar.
+      if (!view.canPeek) break;
+      peekWasOn = view.peek;
+      peekKeyAt = performance.now();
+      view.peek = true;
+      break;
     case 'Tab':
       // The next person, round and round.
-      select(((view.selected ?? -1) + 1) % sim.characters.length);
+      show(((view.selected ?? -1) + 1) % sim.characters.length);
       break;
     case 'Escape':
       if (menu.isOpen) menu.close();
@@ -199,6 +265,11 @@ window.addEventListener('keydown', (event) => {
       return;
   }
   event.preventDefault();
+});
+window.addEventListener('keyup', (event) => {
+  if (event.key !== 'x' && event.key !== 'X') return;
+  // Let go after holding, or a second tap: back to the plain view. A first quick tap leaves it on.
+  if (peekWasOn || performance.now() - peekKeyAt > TAP_MS) view.peek = false;
 });
 window.addEventListener('keyup', (event) => held.delete(event.key));
 window.addEventListener('blur', () => held.clear());
@@ -227,13 +298,19 @@ function frame(now: number): void {
   if (held.has('ArrowUp') || held.has('w')) view.pan(0, -pan);
   if (held.has('ArrowDown') || held.has('s')) view.pan(0, pan);
 
+  draw(dt);
+  requestAnimationFrame(frame);
+}
+
+/** Draws one frame of everything: the view, and the page laid over it. */
+function draw(dt: number): void {
   view.render(sim, ticker.fraction, dt);
   overlays.update();
   hud.update(dt);
   inspector.update(view.selected);
-  requestAnimationFrame(frame);
+  chronicle.update();
 }
 requestAnimationFrame(frame);
 
-// For poking at the game from the browser console.
-Object.assign(window, { household: { sim, view, ticker } });
+// For poking at the game from the browser console: `household.sim.run(2000); household.draw(0.1)`.
+Object.assign(window, { household: { sim, view, ticker, hud, chronicle, select, show, draw } });

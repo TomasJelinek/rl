@@ -11,12 +11,14 @@ const DISHES = [{ type: 'sink', amount: 22 }];
 export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   // --- Kitchen -------------------------------------------------------------
   fridge: [
-    { id: 'snack', label: 'Have a snack', doing: 'having a snack', icon: '🍴', minutes: 4, effects: { hunger: 24, bowel: -5 } },
-    { id: 'juice', label: 'Drink some juice', doing: 'drinking juice', icon: '🥤', minutes: 3, effects: { thirst: 45, bladder: -12 } },
+    { id: 'snack', label: 'Have a snack', doing: 'having a snack', icon: '🍴', minutes: 4, effects: { hunger: 24, bowel: -5 }, food: 'snack', group: 'meal' },
+    { id: 'juice', label: 'Drink some juice', doing: 'drinking juice', icon: '🥤', minutes: 3, effects: { thirst: 45, bladder: -12 }, alone: { doing: 'drinking straight from the carton', icon: '🧃' } },
   ],
   stove: [
     {
       id: 'cook',
+      stages: ['adult', 'teen'],
+      hobby: 'cooking', mishap: 'burn',
       label: 'Cook a meal',
       doing: 'cooking a meal',
       icon: '🍳',
@@ -29,9 +31,12 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   oven: [
     {
       id: 'bake',
+      stages: ['adult', 'teen'],
+      hobby: 'cooking', mishap: 'burn',
       label: 'Bake a cake',
       doing: 'baking a cake',
       icon: '🍰',
+      hours: [13, 19],
       minutes: 40,
       effects: { fun: 6 },
       dirt: 12,
@@ -68,6 +73,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   coffee_machine: [
     {
       id: 'coffee',
+      stages: ['adult', 'teen'],
       label: 'Make coffee',
       doing: 'making coffee',
       icon: '☕',
@@ -79,6 +85,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   counter: [
     {
       id: 'sandwich',
+      food: 'sandwich', group: 'meal', alone: { doing: 'dancing in the kitchen with a sandwich', icon: '💃' },
       label: 'Make a sandwich',
       doing: 'eating a sandwich',
       icon: '🥪',
@@ -90,6 +97,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   bin: [
     {
       id: 'rummage',
+      food: 'bin',
       label: 'Eat from the bin',
       doing: 'eating from the bin',
       icon: '🗑️',
@@ -105,6 +113,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     { id: 'sit', label: 'Sit down', doing: 'sitting at the table', icon: '🪑', minutes: 12, effects: { energy: 2 }, pose: 'sit', on: true, autonomous: false },
     {
       id: 'eat-meal',
+      food: 'meal', group: 'meal', mishap: 'drop',
       label: 'Eat the meal',
       doing: 'eating a cooked meal',
       icon: '🍴',
@@ -118,6 +127,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     },
     {
       id: 'eat-cake',
+      food: 'cake', group: 'meal', mishap: 'drop',
       label: 'Eat the cake',
       doing: 'eating cake',
       icon: '🍰',
@@ -131,6 +141,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     },
     {
       id: 'eat-leftovers',
+      food: 'leftovers', group: 'meal',
       label: 'Eat the leftovers',
       doing: 'eating leftovers',
       icon: '🍴',
@@ -145,6 +156,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   liquor_cabinet: [
     {
       id: 'drink',
+      stages: ['adult'], alcohol: true,
       label: 'Have a drink',
       doing: 'having a drink',
       icon: '🥃',
@@ -160,6 +172,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     { id: 'sit', label: 'Sit on the sofa', doing: 'sitting on the sofa', icon: '🛋️', minutes: 20, effects: { energy: 4, fun: 3 }, pose: 'sit', on: true, autonomous: false },
     {
       id: 'nap',
+      group: 'sleep',
       label: 'Take a nap',
       doing: 'napping on the sofa',
       icon: '💤',
@@ -171,27 +184,42 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
       hours: [11, 19],
       when: { energy: 40 },
     },
+    // Where someone ends up after a quarrel, or when their bed is taken.
+    {
+      id: 'sleep',
+      label: 'Sleep on the sofa',
+      doing: 'asleep on the sofa',
+      icon: '💤',
+      minutes: 600,
+      effects: { energy: 100 },
+      until: 'energy',
+      pose: 'lie',
+      on: true,
+      sleep: true,
+      group: 'sleep',
+      moodlet: { id: 'stiff', label: 'has a stiff neck from the sofa', value: -4, hours: 4 },
+    },
   ],
   armchair: [
     { id: 'sit', label: 'Sit in the armchair', doing: 'sitting in the armchair', icon: '🪑', minutes: 20, effects: { energy: 4, fun: 3 }, pose: 'sit', on: true, autonomous: false },
   ],
   tv: [
-    { id: 'watch', label: 'Watch TV', doing: 'watching TV', icon: '📺', minutes: 60, effects: { fun: 40, energy: 2 }, seat: SEATS },
+    { id: 'watch', label: 'Watch TV', doing: 'watching TV', icon: '📺', minutes: 60, effects: { fun: 40, energy: 2 }, seat: SEATS, hobby: 'tv', group: 'screen' },
   ],
   game_console: [
-    { id: 'play', label: 'Play video games', doing: 'playing video games', icon: '🎮', minutes: 60, effects: { fun: 55, energy: -4 }, seat: SEATS },
+    { id: 'play', label: 'Play video games', doing: 'playing video games', icon: '🎮', minutes: 60, effects: { fun: 55, energy: -4 }, seat: SEATS, hobby: 'games', group: 'screen' },
   ],
   bookshelf: [
-    { id: 'read', label: 'Read a book', doing: 'reading a book', icon: '📖', minutes: 45, effects: { fun: 40 }, seat: SEATS },
+    { id: 'read', label: 'Read a book', doing: 'reading a book', icon: '📖', minutes: 45, effects: { fun: 40 }, seat: SEATS, hobby: 'reading', group: 'hobby' },
   ],
   stereo: [
-    { id: 'listen', label: 'Listen to music', doing: 'listening to music', icon: '🎵', minutes: 30, effects: { fun: 36 }, seat: SEATS },
-    { id: 'dance', label: 'Dance', doing: 'dancing', icon: '💃', minutes: 15, effects: { fun: 40, energy: -6, hygiene: -4 }, pose: 'stand' },
+    { id: 'listen', label: 'Listen to music', doing: 'listening to music', icon: '🎵', minutes: 30, effects: { fun: 36 }, seat: SEATS, hobby: 'music' },
+    { id: 'dance', label: 'Dance', doing: 'dancing', icon: '💃', minutes: 15, effects: { fun: 40, energy: -6, hygiene: -4 }, pose: 'stand', hobby: 'dancing', active: true },
   ],
 
   // --- Bathroom ------------------------------------------------------------
   toilet: [
-    { id: 'pee', label: 'Pee', doing: 'peeing', icon: '🚽', minutes: 3, effects: { bladder: 100, hygiene: -4 }, pose: 'stand', dirt: 7, when: { bladder: 45 } },
+    { id: 'pee', label: 'Pee', doing: 'peeing', icon: '🚽', minutes: 3, effects: { bladder: 100, hygiene: -4 }, pose: 'stand', dirt: 4, when: { bladder: 45 } },
     {
       id: 'poo',
       label: 'Poo',
@@ -201,13 +229,14 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
       effects: { bowel: 100, bladder: 35, hygiene: -8 },
       pose: 'sit',
       on: true,
-      dirt: 12,
+      dirt: 7,
       when: { bowel: 40 },
     },
   ],
   shower: [
     {
       id: 'shower',
+      alone: { doing: 'singing in the shower', icon: '🎤' },
       label: 'Take a shower',
       doing: 'taking a shower',
       icon: '🚿',
@@ -223,6 +252,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   bathtub: [
     {
       id: 'bath',
+      mishap: 'flood', alone: { doing: 'singing in the bath', icon: '🎤' },
       label: 'Take a bath',
       doing: 'taking a bath',
       icon: '🛁',
@@ -237,27 +267,60 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   ],
   mirror: [
     // Lonely people talk to objects (section 4.3). Until the family moves in, this is company.
-    { id: 'talk', label: 'Talk to the mirror', doing: 'talking to the mirror', icon: '💬', minutes: 8, effects: { social: 22 }, pose: 'stand' },
+    { id: 'talk', label: 'Talk to the mirror', doing: 'talking to the mirror', icon: '💬', minutes: 8, effects: { social: 22 }, pose: 'stand', alone: { doing: 'pulling faces at the mirror', icon: '🤪' } },
   ],
 
   // --- Bedrooms and study --------------------------------------------------
   double_bed: [
-    { id: 'sleep', label: 'Sleep', doing: 'asleep in bed', icon: '💤', minutes: 600, effects: { energy: 118 }, until: 'energy', pose: 'lie', on: true, sleep: true },
-    { id: 'nap', label: 'Take a nap', doing: 'napping', icon: '💤', minutes: 45, effects: { energy: 16 }, pose: 'lie', on: true, sleep: true, hours: [11, 19], when: { energy: 40 } },
+    { id: 'sleep', label: 'Sleep', doing: 'asleep in bed', icon: '💤', minutes: 600, effects: { energy: 118 }, until: 'energy', pose: 'lie', on: true, sleep: true, group: 'sleep' },
+    { id: 'nap', label: 'Take a nap', doing: 'napping', icon: '💤', minutes: 45, effects: { energy: 16 }, pose: 'lie', on: true, sleep: true, hours: [11, 19], when: { energy: 40 }, group: 'sleep' },
   ],
   bed: [
-    { id: 'sleep', label: 'Sleep', doing: 'asleep in bed', icon: '💤', minutes: 600, effects: { energy: 118 }, until: 'energy', pose: 'lie', on: true, sleep: true },
-    { id: 'nap', label: 'Take a nap', doing: 'napping', icon: '💤', minutes: 45, effects: { energy: 16 }, pose: 'lie', on: true, sleep: true, hours: [11, 19], when: { energy: 40 } },
+    { id: 'sleep', label: 'Sleep', doing: 'asleep in bed', icon: '💤', minutes: 600, effects: { energy: 118 }, until: 'energy', pose: 'lie', on: true, sleep: true, group: 'sleep' },
+    { id: 'nap', label: 'Take a nap', doing: 'napping', icon: '💤', minutes: 45, effects: { energy: 16 }, pose: 'lie', on: true, sleep: true, hours: [11, 19], when: { energy: 40 }, group: 'sleep' },
   ],
   wardrobe: [
     { id: 'change', label: 'Change clothes', doing: 'changing clothes', icon: '👕', minutes: 5, effects: { hygiene: 8 }, when: { hygiene: 70 } },
   ],
   computer_desk: [
-    { id: 'play', label: 'Play on the computer', doing: 'playing on the computer', icon: '🖥️', minutes: 60, effects: { fun: 45, energy: -3 } },
-    { id: 'chat', label: 'Chat online', doing: 'chatting online', icon: '💬', minutes: 30, effects: { social: 40, fun: 8 } },
+    { id: 'play', label: 'Play on the computer', doing: 'playing on the computer', icon: '🖥️', minutes: 60, effects: { fun: 45, energy: -3 }, hobby: 'games', alone: { doing: 'playing on the computer and picking their nose', icon: '👃' } },
+    { id: 'chat', label: 'Chat online', doing: 'chatting online', icon: '💬', minutes: 30, effects: { social: 28, fun: 6 }, stages: ['adult', 'teen'] },
+  ],
+  guitar: [
+    { id: 'play', label: 'Play the guitar', doing: 'playing the guitar', icon: '🎸', minutes: 40, effects: { fun: 45 }, hobby: 'guitar', group: 'hobby', hours: [8, 23] },
+  ],
+  shoe_rack: [
+    {
+      id: 'jog',
+      label: 'Go for a run',
+      doing: 'out for a run round the garden',
+      icon: '🏃',
+      minutes: 30,
+      effects: { fun: 40, energy: -14, hygiene: -14, thirst: -10 },
+      hobby: 'jogging',
+      active: true,
+      roam: 'garden',
+      pose: 'stand',
+      hours: [6, 21],
+    },
+  ],
+  storage_shelves: [
+    {
+      id: 'hunt',
+      label: 'Hunt for ghosts',
+      doing: 'hunting ghosts in the cellar',
+      icon: '👻',
+      minutes: 40,
+      effects: { fun: 46, energy: -6 },
+      hobby: 'ghosts',
+      roam: 'cellar',
+      pose: 'stand',
+      stages: ['child'],
+      hours: [9, 19],
+    },
   ],
   toys: [
-    { id: 'play', label: 'Play with the toys', doing: 'playing with toys', icon: '🧸', minutes: 20, effects: { fun: 20 }, autonomous: false, pose: 'sit' },
+    { id: 'play', label: 'Play with the toys', doing: 'playing with toys', icon: '🧸', minutes: 40, effects: { fun: 45 }, pose: 'sit', hobby: 'toys', stages: ['child'] },
   ],
   poster: [
     { id: 'admire', label: 'Look at the poster', doing: 'looking at a poster', icon: '🖼️', minutes: 3, effects: { fun: 3 }, autonomous: false, pose: 'stand' },
@@ -268,10 +331,10 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     { id: 'laundry', label: 'Do the laundry', doing: 'doing the laundry', icon: '🧺', minutes: 10, effects: { fun: -2 }, autonomous: false },
   ],
   workbench: [
-    { id: 'tinker', label: 'Tinker', doing: 'tinkering at the workbench', icon: '🛠️', minutes: 60, effects: { fun: 44, hygiene: -6 }, dirt: 6 },
+    { id: 'tinker', label: 'Tinker', doing: 'tinkering at the workbench', icon: '🛠️', minutes: 60, effects: { fun: 44, hygiene: -6 }, dirt: 6, hobby: 'tinkering', group: 'hobby' },
   ],
   weights: [
-    { id: 'lift', label: 'Lift weights', doing: 'lifting weights', icon: '🏋️', minutes: 30, effects: { fun: 38, energy: -10, hygiene: -10, thirst: -8 } },
+    { id: 'lift', label: 'Lift weights', doing: 'lifting weights', icon: '🏋️', minutes: 30, effects: { fun: 38, energy: -10, hygiene: -10, thirst: -8 }, hobby: 'weights', active: true },
   ],
 
   // --- Garden --------------------------------------------------------------
@@ -281,6 +344,8 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   grill: [
     {
       id: 'grill',
+      stages: ['adult', 'teen'],
+      hobby: 'cooking', food: 'sausage', mishap: 'burn', group: 'meal',
       label: 'Grill sausages',
       doing: 'grilling sausages',
       icon: '🌭',
@@ -292,12 +357,12 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     },
   ],
   flower_bed: [
-    { id: 'water', label: 'Water the flowers', doing: 'watering the flowers', icon: '🌼', minutes: 10, effects: { fun: 30 }, hours: [7, 20] },
+    { id: 'water', label: 'Water the flowers', doing: 'watering the flowers', icon: '🌼', minutes: 10, effects: { fun: 30 }, hours: [7, 20], hobby: 'gardening' },
   ],
   trampoline: [
-    { id: 'jump', label: 'Jump on the trampoline', doing: 'jumping on the trampoline', icon: '🤸', minutes: 15, effects: { fun: 44, energy: -10, hygiene: -6 }, pose: 'stand', on: true, hours: [8, 21] },
+    { id: 'jump', label: 'Jump on the trampoline', doing: 'jumping on the trampoline', icon: '🤸', minutes: 25, effects: { fun: 44, energy: -10, hygiene: -6 }, pose: 'stand', on: true, hours: [8, 21], hobby: 'trampoline', active: true },
   ],
   rocket: [
-    { id: 'build', label: 'Work on the rocket', doing: 'working on the rocket', icon: '🚀', minutes: 90, effects: { fun: 50, energy: -8, hygiene: -8 }, hours: [8, 22] },
+    { id: 'build', label: 'Work on the rocket', doing: 'working on the rocket', icon: '🚀', minutes: 90, effects: { fun: 50, energy: -8, hygiene: -8 }, hours: [8, 22], hobby: 'rocketry', group: 'hobby', stages: ['adult'] },
   ],
 };

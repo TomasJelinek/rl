@@ -135,6 +135,47 @@ export class World {
     return r < 0 ? null : this.rooms[r]!;
   }
 
+  /** The room an object stands in. */
+  roomOf(object: WorldObject): Room | null {
+    return this.roomAtTile(object.level, object.x, object.y);
+  }
+
+  roomById(id: string): Room | null {
+    return this.rooms.find((r) => r.id === id) ?? null;
+  }
+
+  /** The doors that lead into a room. */
+  doorsOf(room: Room): Door[] {
+    return this.doors.filter(
+      (d) => this.roomAtTile(d.a.level, d.a.x, d.a.y) === room || this.roomAtTile(d.b.level, d.b.x, d.b.y) === room,
+    );
+  }
+
+  /** The tile just outside a room at one of its doors, and the one just inside. */
+  doorTiles(room: Room, door: Door): { inside: TilePos; outside: TilePos } {
+    const aInside = this.roomAtTile(door.a.level, door.a.x, door.a.y) === room;
+    return aInside ? { inside: door.a, outside: door.b } : { inside: door.b, outside: door.a };
+  }
+
+  private readonly roomTiles = new Map<string, TilePos[]>();
+  /** The tiles of a room that can be stood on, optionally only those with one kind of floor. */
+  walkableTilesIn(room: Room, floor?: FloorType): TilePos[] {
+    const key = `${room.index}:${floor ?? ''}`;
+    let tiles = this.roomTiles.get(key);
+    if (!tiles) {
+      tiles = [];
+      for (let y = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++) {
+          if (this.roomAtTile(room.level, x, y) !== room || !this.isWalkable(room.level, x, y)) continue;
+          if (floor && this.floorAtTile(room.level, x, y) !== floor) continue;
+          tiles.push({ level: room.level, x, y });
+        }
+      }
+      this.roomTiles.set(key, tiles);
+    }
+    return tiles;
+  }
+
   floorAtTile(level: number, x: number, y: number): FloorType | null {
     if (!this.roomAtTile(level, x, y)) return null;
     return this.floorAt[this.li(level)]![y * this.width + x]!;
@@ -228,6 +269,45 @@ export class World {
     return true;
   }
 
+  /**
+   * True if someone at one point can see someone at another on the same level.
+   * Unlike a walking line, only walls and shut doors are in the way: people see
+   * over furniture and fences, and from a seat or a bed as well as from the floor.
+   */
+  sees(level: number, ax: number, ay: number, bx: number, by: number): boolean {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / RAY_STEP));
+    let cx = Math.floor(ax);
+    let cy = Math.floor(ay);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const tx = Math.floor(ax + (bx - ax) * t);
+      const ty = Math.floor(ay + (by - ay) * t);
+      if (tx === cx && ty === cy) continue;
+      const dx = tx - cx;
+      const dy = ty - cy;
+      if (dx !== 0 && dy !== 0) {
+        // Through a corner: both ways round it must be clear.
+        const sx: Dir = dx > 0 ? 'E' : 'W';
+        const sy: Dir = dy > 0 ? 'S' : 'N';
+        if (this.hidden(level, cx, cy, sx) || this.hidden(level, cx, cy, sy)) return false;
+        if (this.hidden(level, cx + dx, cy, sy) || this.hidden(level, cx, cy + dy, sx)) return false;
+      } else {
+        const side: Dir = dx > 0 ? 'E' : dx < 0 ? 'W' : dy > 0 ? 'S' : 'N';
+        if (this.hidden(level, cx, cy, side)) return false;
+      }
+      cx = tx;
+      cy = ty;
+    }
+    return true;
+  }
+
+  /** Whether nothing can be seen through this edge of a tile. */
+  private hidden(level: number, x: number, y: number, side: Dir): boolean {
+    const e = this.edge(level, x, y, side);
+    if (e.kind === 'wall') return true;
+    return e.kind === 'door' && e.door !== null && e.door.state !== 'open';
+  }
+
   // -------------------------------------------------------------------------
   // Building
   // -------------------------------------------------------------------------
@@ -246,6 +326,10 @@ export class World {
         floor: data.floor,
         outdoor: data.outdoor ?? false,
         access: data.access ?? 'household',
+        bathroom: data.bathroom ?? false,
+        owners: data.owners ?? [],
+        user: null,
+        queue: [],
       };
       this.rooms.push(room);
       const li = this.li(data.level);
@@ -392,6 +476,7 @@ export class World {
         y: data.y,
         side: data.side,
         state: data.state ?? 'closed',
+        lockedBy: null,
         a: { level: data.level, x: data.x, y: data.y },
         b: { level: data.level, x: data.x + v.dx, y: data.y + v.dy },
       };
@@ -425,7 +510,7 @@ export class World {
         h: sideways ? type!.w : type!.h,
         facing: data.facing,
         useTiles: [],
-        user: null,
+        users: [],
         dirt: 0,
         broken: false,
       };

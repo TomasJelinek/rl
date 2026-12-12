@@ -17,8 +17,8 @@ export interface NeedInfo {
 
 export const NEED_INFO: Record<Need, NeedInfo> = {
   hunger: { label: 'Hunger', low: 'hungry', emptiesInHours: 8, asleep: 0.45 },
-  thirst: { label: 'Thirst', low: 'thirsty', emptiesInHours: 5, asleep: 0.3 },
-  bladder: { label: 'Bladder', low: 'bursting', emptiesInHours: 5, asleep: 0.35 },
+  thirst: { label: 'Thirst', low: 'thirsty', emptiesInHours: 5, asleep: 0.22 },
+  bladder: { label: 'Bladder', low: 'bursting', emptiesInHours: 5, asleep: 0.25 },
   bowel: { label: 'Bowel', low: 'desperate for the toilet', emptiesInHours: 16, asleep: 0.5 },
   // The design says "about 16 h awake". 18 leaves a little in the tank at bedtime,
   // so a normal day ends in bed and not asleep on the kitchen floor.
@@ -45,6 +45,25 @@ export function decayPerTick(need: Need): number {
 export function urgency(value: number): number {
   const lack = Math.min(1, Math.max(0, (100 - value) / 100));
   return Math.pow(lack, 2.5);
+}
+
+/** The same, tuned by who it is: the playful bore quickly, loners need little company (section 4.2). */
+export function personalRate(
+  need: Need,
+  who: { stage: string; quirks: readonly string[]; attributes: { endurance: number }; personality: { playfulness: number; extraversion: number } },
+): number {
+  switch (need) {
+    case 'fun':
+      return 0.8 + who.personality.playfulness / 250;
+    case 'social':
+      return 0.6 + who.personality.extraversion / 125;
+    case 'energy':
+      return (1.24 - who.attributes.endurance * 0.04) * (who.stage === 'child' ? 1.12 : 1);
+    case 'hunger':
+      return (who.quirks.includes('glutton') ? 1.25 : 1) * (who.stage === 'adult' ? 1 : 1.08);
+    default:
+      return 1;
+  }
 }
 
 export function fullNeeds(): Needs {

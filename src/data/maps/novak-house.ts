@@ -67,7 +67,7 @@ export const NOVAK_HOUSE: MapData = {
     },
     { id: 'kitchen', name: 'Kitchen', level: 0, floor: 'tile', rects: [{ x: 3, y: 3, w: 6, h: 4 }] },
     { id: 'dining', name: 'Dining room', level: 0, floor: 'wood', rects: [{ x: 9, y: 3, w: 6, h: 4 }] },
-    { id: 'toilet', name: 'Toilet', level: 0, floor: 'tile', rects: [{ x: 3, y: 7, w: 2, h: 2 }] },
+    { id: 'toilet', name: 'Toilet', level: 0, floor: 'tile', bathroom: true, rects: [{ x: 3, y: 7, w: 2, h: 2 }] },
     {
       id: 'hall',
       name: 'Hall',
@@ -96,15 +96,17 @@ export const NOVAK_HOUSE: MapData = {
       level: 1,
       floor: 'carpet',
       access: 'private',
+      owners: ['Viktor', 'Hana'],
       rects: [{ x: 3, y: 3, w: 5, h: 4 }],
     },
-    { id: 'bathroom', name: 'Bathroom', level: 1, floor: 'tile', rects: [{ x: 8, y: 3, w: 3, h: 4 }] },
+    { id: 'bathroom', name: 'Bathroom', level: 1, floor: 'tile', bathroom: true, rects: [{ x: 8, y: 3, w: 3, h: 4 }] },
     {
       id: 'ema-room',
       name: "Ema's room",
       level: 1,
       floor: 'carpet',
       access: 'private',
+      owners: ['Ema'],
       rects: [{ x: 11, y: 3, w: 4, h: 4 }],
     },
     { id: 'landing', name: 'Landing', level: 1, floor: 'planks', rects: [{ x: 3, y: 7, w: 12, h: 2 }] },
@@ -114,6 +116,7 @@ export const NOVAK_HOUSE: MapData = {
       level: 1,
       floor: 'carpet',
       access: 'private',
+      owners: ['Tom'],
       rects: [{ x: 9, y: 9, w: 6, h: 4 }],
     },
 
@@ -184,6 +187,9 @@ export const NOVAK_HOUSE: MapData = {
     { type: 'bookshelf', level: 0, x: 3, y: 9, facing: 'S' },
     { type: 'computer_desk', level: 0, x: 3, y: 12, facing: 'N' },
 
+    // --- Hall: the nook by the front door
+    { type: 'shoe_rack', level: 0, x: 9, y: 12, facing: 'W' },
+
     // --- Living room (x 10..14, y 7..12)
     { type: 'bookshelf', level: 0, x: 12, y: 7, facing: 'S' },
     { type: 'stereo', level: 0, x: 14, y: 7, facing: 'S' },
@@ -217,6 +223,7 @@ export const NOVAK_HOUSE: MapData = {
     { type: 'computer_desk', level: 1, x: 11, y: 3, facing: 'S' },
     { type: 'poster', level: 1, x: 13, y: 3, facing: 'S' },
     { type: 'bed', level: 1, x: 14, y: 3, facing: 'S' },
+    { type: 'guitar', level: 1, x: 14, y: 6, facing: 'W' },
 
     // --- Tom's room (x 9..14, y 9..12)
     { type: 'poster', level: 1, x: 9, y: 10, facing: 'E' },

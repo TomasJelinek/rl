@@ -2,6 +2,12 @@ import type { ObjectTypeDef, WorldObject } from '../world/types.ts';
 import { NEEDS, type Need } from './needs.ts';
 
 export type PoseKind = 'stand' | 'use' | 'sit' | 'lie';
+/** Life stages (docs/design.md section 4.9). */
+export type Stage = 'child' | 'teen' | 'adult';
+/** What can go wrong while doing something (section 3, mishaps). */
+export type MishapKind = 'burn' | 'drop' | 'shock' | 'flood';
+/** Kinds of activity that people like or dislike company for (section 4.9). */
+export type ActivityGroup = 'meal' | 'screen' | 'sleep' | 'hobby';
 
 export interface MoodletDef {
   id: string;
@@ -55,6 +61,24 @@ export interface ActionDef {
   sleep?: boolean;
   /** Chance that a breakable object breaks, instead of the usual small one. */
   breakChance?: number;
+  /** The hobby this belongs to: its Fun is multiplied by the character's affinity (section 4.4). */
+  hobby?: string;
+  /** The kind of activity, for company preferences. */
+  group?: ActivityGroup;
+  /** What is eaten: for tastes, and for what it does to the stomach. */
+  food?: string;
+  /** A drink that goes to the head. */
+  alcohol?: boolean;
+  /** What can go wrong. */
+  mishap?: MishapKind;
+  /** What they do instead when they believe nobody is watching (section 3). */
+  alone?: { doing: string; icon: string };
+  /** Only these life stages choose it unprompted. */
+  stages?: Stage[];
+  /** Physical: a pleasure for the active, a bore for couch potatoes. */
+  active?: boolean;
+  /** Done on the move, round the room with this id (jogging round the garden). */
+  roam?: string;
 }
 
 /** Actions every object offers (docs/design.md section 9.3, generic verbs). */
@@ -112,15 +136,81 @@ export const COLLAPSE: ActionDef = {
   moodlet: { id: 'floor', label: 'woke up on the floor', value: -10, hours: 6 },
 };
 
+/** A meltdown spent shut away (docs/design.md section 4.7). Lasts as long as the meltdown does. */
+export const SULK: ActionDef = {
+  id: 'sulk',
+  label: 'Sulk on {name}',
+  doing: 'shut away, wanting to be left alone',
+  icon: '😤',
+  minutes: 180,
+  effects: {},
+  pose: 'sit',
+  on: true,
+  autonomous: false,
+  hidden: true,
+};
+
+export const CRY: ActionDef = {
+  id: 'cry',
+  label: 'Cry on {name}',
+  doing: 'in tears on {name}',
+  icon: '😭',
+  minutes: 180,
+  effects: {},
+  pose: 'sit',
+  on: true,
+  autonomous: false,
+  hidden: true,
+};
+
+/** Running wild: leaving a mess behind. */
+export const MESS: ActionDef = {
+  id: 'mess',
+  label: 'Make a mess of {name}',
+  doing: 'making a mess of {name}',
+  icon: '🌪️',
+  minutes: 2,
+  effects: { fun: 3 },
+  dirt: 70,
+  autonomous: false,
+  hidden: true,
+};
+
+/** Being sick on the spot. Not tied to any object. */
+export const RETCH: ActionDef = {
+  id: 'retch',
+  label: 'Be sick',
+  doing: 'being sick',
+  icon: '🤢',
+  minutes: 2,
+  effects: { hunger: -12, hygiene: -10 },
+  pose: 'use',
+  autonomous: false,
+};
+
+/** Things done on the spot, with no object. */
+export const SPOT_ACTIONS: ReadonlyMap<string, ActionDef> = new Map([COLLAPSE, RETCH].map((a) => [a.id, a]));
+
+// --- Things done to a person, without words (section 4.8). `{name}` is the person.
+export const CHAT: ActionDef = { id: 'chat', label: 'Chat with {name}', doing: 'chatting with {name}', icon: '💬', minutes: 12, effects: { social: 32, fun: 6 } };
+export const HUG: ActionDef = { id: 'hug', label: 'Hug {name}', doing: 'hugging {name}', icon: '🤗', minutes: 1, effects: { social: 12 } };
+export const ROW: ActionDef = { id: 'row', label: 'Pick a quarrel with {name}', doing: 'having a row with {name}', icon: '💢', minutes: 5, effects: { social: 4, fun: -4 } };
+export const PRANK: ActionDef = { id: 'prank', label: 'Play a prank on {name}', doing: 'playing a prank on {name}', icon: '😈', minutes: 3, effects: { fun: 24 } };
+export const COMFORT: ActionDef = { id: 'comfort', label: 'Comfort {name}', doing: 'comforting {name}', icon: '🫂', minutes: 6, effects: { social: 10 } };
+export const SOCIAL_ACTIONS: readonly ActionDef[] = [CHAT, HUG, ROW, PRANK, COMFORT];
+export function socialAction(id: string): ActionDef | null {
+  return SOCIAL_ACTIONS.find((a) => a.id === id) ?? null;
+}
+
 /** Dirt at which an object counts as dirty, and at which cleaning it is offered. */
 export const DIRTY = 60;
 export const WORTH_CLEANING = 20;
 /** Chance per use that a breakable object breaks. */
-export const WEAR_BREAK_CHANCE = 0.012;
+export const WEAR_BREAK_CHANCE = 0.007;
 
 /** What can still be done to a broken object. */
 export function worksWhenBroken(action: ActionDef): boolean {
-  return action === REPAIR || action === CLEAN || action === LOOK || action === KICK;
+  return action === REPAIR || action === CLEAN || action === LOOK || action === KICK || action === MESS;
 }
 
 /** All actions, by object type. Checked when built. */
@@ -207,4 +297,4 @@ export class ActionCatalog {
 }
 
 const NONE: readonly ActionDef[] = [];
-const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, COLLAPSE].map((a) => [a.id, a]));
+const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, SULK, CRY, MESS].map((a) => [a.id, a]));

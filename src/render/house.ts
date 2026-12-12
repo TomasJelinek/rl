@@ -5,6 +5,7 @@ import { box, mat } from './build.ts';
 import { buildFurniture } from './furniture.ts';
 import { DOOR, DOOR_FRAME, FENCE, STAIRS, WALL } from './palette.ts';
 import { floorTexture, plasterTexture } from './textures.ts';
+import { fadedMaterial, mutedMaterial } from './see-through.ts';
 
 /** Height of one storey, in tiles. */
 export const LEVEL_HEIGHT = 2.6;
@@ -16,6 +17,9 @@ const FENCE_HEIGHT = 0.55;
 const DOOR_FULL = 1.9;
 const DOOR_CUT = 0.8;
 const DOOR_SWING = 1.45;
+/** While peeking: the floor underneath is drawn first, then what is left of the floor on screen. */
+const UNDER_ORDER = 1;
+const FADED_ORDER = 2;
 
 /** The turn of a model whose front faces this way. Models are built facing south (+z). */
 export const FACING_ANGLE: Record<Dir, number> = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 };
@@ -57,6 +61,12 @@ export class HouseModel {
   private readonly wallMounted: { group: THREE.Group; key: string }[] = [];
   private readonly cut = new Map<string, boolean>();
   private readonly world: World;
+  /** The level on screen. */
+  private shown = 0;
+  /** How far the level on screen has faded to show the one below: 0 not at all .. 1 fully. */
+  private peekAmount = 0;
+  /** The levels whose meshes wear their see-through materials just now, or null. */
+  private fadedLevel: number | null = null;
 
   constructor(world: World) {
     this.world = world;
@@ -80,8 +90,74 @@ export class HouseModel {
 
   /** Shows one level; stairs show on both levels they join. */
   showLevel(level: number): void {
-    for (const [l, model] of this.levels) model.group.visible = l === level;
-    for (const s of this.stairs) s.group.visible = s.stair.lower === level || s.stair.upper === level;
+    this.shown = level;
+    this.peek(this.peekAmount);
+  }
+
+  /**
+   * Peeking (docs/design.md section 2): fades the level on screen and draws the
+   * one below it underneath, in muted tones. 0 is the plain view, 1 fully faded.
+   * Meshes change materials only when peeking starts and stops; in between only
+   * the opacity of the see-through materials moves.
+   */
+  peek(amount: number): void {
+    const below = this.shown - 1;
+    const faded = amount > 0 && this.levels.has(below) ? this.shown : null;
+    if (faded !== this.fadedLevel) {
+      if (this.fadedLevel !== null) {
+        this.restore(this.fadedLevel);
+        this.restore(this.fadedLevel - 1);
+      }
+      if (faded !== null) {
+        this.dress(faded, fadedMaterial, FADED_ORDER, false);
+        this.dress(below, mutedMaterial, UNDER_ORDER, true);
+      }
+      this.fadedLevel = faded;
+    }
+    this.peekAmount = amount;
+    if (faded !== null) {
+      fadedMaterial.setAmount(amount);
+      mutedMaterial.setAmount(amount);
+    }
+    for (const [l, model] of this.levels) model.group.visible = l === this.shown || (faded !== null && l === below);
+    for (const s of this.stairs) {
+      const joins = (l: number): boolean => s.stair.lower === l || s.stair.upper === l;
+      s.group.visible = joins(this.shown) || (faded !== null && joins(below));
+    }
+  }
+
+  /** Puts every mesh of a level into its see-through material, remembering the real one. */
+  private dress(level: number, variant: { of(material: THREE.Material): THREE.Material }, order: number, shadows: boolean): void {
+    const cache = new Map<THREE.Material[], THREE.Material[]>();
+    this.levels.get(level)!.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.userData.solid = mesh.material;
+      mesh.userData.cast = mesh.castShadow;
+      if (Array.isArray(mesh.material)) {
+        // Walls share one list of materials; so do their see-through copies.
+        let list = cache.get(mesh.material);
+        if (!list) {
+          list = mesh.material.map((m) => variant.of(m));
+          cache.set(mesh.material, list);
+        }
+        mesh.material = list;
+      } else mesh.material = variant.of(mesh.material);
+      mesh.renderOrder = order;
+      // A faded floor must not throw the shadows of its walls onto the floor below.
+      if (!shadows) mesh.castShadow = false;
+    });
+  }
+
+  private restore(level: number): void {
+    this.levels.get(level)?.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.solid === undefined) return;
+      mesh.material = mesh.userData.solid as THREE.Material | THREE.Material[];
+      mesh.castShadow = mesh.userData.cast as boolean;
+      mesh.renderOrder = 0;
+      mesh.userData.solid = undefined;
+    });
   }
 
   /**

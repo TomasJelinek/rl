@@ -22,10 +22,10 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'sideboard', name: 'Sideboard', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'liquor_cabinet', name: 'Liquor cabinet', w: 1, h: 1, walk: 'block', use: 'front' },
   // Living room
-  { id: 'sofa', name: 'Sofa', w: 3, h: 1, walk: 'block', use: 'front' },
+  { id: 'sofa', name: 'Sofa', w: 3, h: 1, walk: 'block', use: 'front', capacity: 3 },
   { id: 'armchair', name: 'Armchair', w: 1, h: 1, walk: 'block', use: 'front' },
-  { id: 'tv', name: 'TV', w: 2, h: 1, walk: 'block', use: 'front', breakable: true },
-  { id: 'game_console', name: 'Game console', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
+  { id: 'tv', name: 'TV', w: 2, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 4 },
+  { id: 'game_console', name: 'Game console', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 2 },
   { id: 'bookshelf', name: 'Bookshelf', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'stereo', name: 'Stereo', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   // Bathroom and toilet
@@ -34,11 +34,13 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'bathtub', name: 'Bathtub', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'mirror', name: 'Mirror', w: 1, h: 1, walk: 'block', use: 'front' },
   // Bedrooms and study
-  { id: 'double_bed', name: 'Double bed', w: 2, h: 2, walk: 'block', use: 'front' },
+  { id: 'double_bed', name: 'Double bed', w: 2, h: 2, walk: 'block', use: 'front', capacity: 2 },
   { id: 'bed', name: 'Bed', w: 1, h: 2, walk: 'block', use: 'front' },
   { id: 'wardrobe', name: 'Wardrobe', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'dresser', name: 'Dresser', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'computer_desk', name: 'Desk with computer', w: 2, h: 1, walk: 'block', use: 'front', breakable: true },
+  { id: 'guitar', name: 'Guitar', w: 1, h: 1, walk: 'block', use: 'front' },
+  { id: 'shoe_rack', name: 'Shoe rack', w: 1, h: 1, walk: 'block', use: 'front' },
   { id: 'toys', name: 'Toys', w: 1, h: 1, walk: 'free', use: 'on' },
   { id: 'poster', name: 'Poster', w: 1, h: 1, walk: 'free', use: 'on', wallMounted: true },
   // Cellar
@@ -48,7 +50,7 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'weights', name: 'Weights', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'boiler', name: 'Boiler', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   // Garden
-  { id: 'bench', name: 'Garden bench', w: 2, h: 1, walk: 'block', use: 'front' },
+  { id: 'bench', name: 'Garden bench', w: 2, h: 1, walk: 'block', use: 'front', capacity: 2 },
   { id: 'grill', name: 'Grill', w: 1, h: 1, walk: 'block', use: 'front' },
   { id: 'flower_bed', name: 'Flower bed', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'trampoline', name: 'Trampoline', w: 2, h: 2, walk: 'block', use: 'front', breakable: true },

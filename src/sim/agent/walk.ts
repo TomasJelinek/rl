@@ -2,10 +2,12 @@ import type { PathStep } from '../path/astar.ts';
 import { planRoute } from '../path/astar.ts';
 import type { TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { DOOR_OPEN_TICKS, STAIR_SPEED, WALK_SPEED, tileOf, type Character } from './character.ts';
+import { DOOR_OPEN_TICKS, STAIR_SPEED, WALK_SPEED, tileOf, walkSpeed, type Character } from './character.ts';
 
 export type WalkEventKind = 'set-out' | 'arrived' | 'no-route' | 'door-opened' | 'door-closed';
 export type Emit = (kind: WalkEventKind, character: Character, detail: { door?: number; object?: number }) => void;
+/** For walks nobody needs to hear about: the legs of a run, the last steps towards someone. */
+export const QUIET: Emit = () => {};
 
 /**
  * Sends a character towards the nearest of `goals`.
@@ -90,7 +92,7 @@ export function stepWalk(world: World, c: Character, emit: Emit): void {
   if (next.via === 'door' && next.door !== undefined) {
     const door = world.doors[next.door]!;
     if (door.state === 'locked') {
-      // Locked since the route was planned. Keys arrive in step 8; for now, stop.
+      // Locked since the route was planned (a bathroom taken). Keys arrive in step 8; for now, stop.
       // Someone on an errand then looks for another way round (life.ts).
       c.route = [];
       c.goal = null;
@@ -112,7 +114,7 @@ export function stepWalk(world: World, c: Character, emit: Emit): void {
   }
 
   const onStairs = next.via === 'stairs' && next.stair !== undefined;
-  const speed = onStairs ? STAIR_SPEED : WALK_SPEED;
+  const speed = (onStairs ? STAIR_SPEED : WALK_SPEED) * walkSpeed(c);
 
   if (dist <= speed) {
     c.x = tx;

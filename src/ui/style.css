@@ -104,6 +104,116 @@ button.on {
   font-weight: bold;
 }
 
+button:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: default;
+  border-color: var(--panel-edge);
+}
+
+/* The people strip: everyone at a glance, each in their own colour */
+#ui > .people {
+  position: absolute;
+  top: 50px;
+  /* Between the floor buttons on the left and the Inspector on the right. */
+  left: 196px;
+  right: 340px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.person {
+  --who: #fff;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 170px;
+  max-width: 230px;
+  min-width: 0;
+  padding: 4px 6px 7px 5px;
+  text-align: left;
+  background: var(--panel);
+  border-color: var(--panel-edge);
+  border-left: 5px solid var(--who);
+  box-shadow: 0 2px 0 var(--panel-dark);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.person.selected {
+  border-color: var(--who);
+  background: color-mix(in srgb, var(--who) 22%, var(--panel));
+}
+
+.person-face {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--who) 55%, var(--panel-dark));
+}
+
+.person-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.person-name {
+  font-weight: bold;
+  color: color-mix(in srgb, var(--who) 55%, #fff);
+}
+
+.person-doing {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Stress, as a thin line along the bottom of the chip. */
+.person-stress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--panel-dark);
+}
+
+.person-stress .fill,
+.meter .fill {
+  display: block;
+  height: 100%;
+  background: #7fb069;
+}
+
+.fill.some {
+  background: #d8c04a;
+}
+
+.fill.raised {
+  background: #e0903c;
+}
+
+.fill.high {
+  background: #d9534a;
+}
+
+.fill.shame {
+  background: #b98ad0;
+}
+
 /* Floor switcher and camera buttons */
 .side {
   position: absolute;
@@ -133,6 +243,26 @@ button.on {
 .side .label {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* A dot on a floor's button for everyone who is on that floor. */
+.side .floor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.floor-dots {
+  display: flex;
+  gap: 3px;
+}
+
+.floor-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.45);
 }
 
 /* Status line */
@@ -201,11 +331,14 @@ button.on {
   line-height: 1;
 }
 
+/* Each bubble is edged and tinted in its owner's colour (--who). */
 .bubble {
+  --who: #3a2d24;
+  --paper: color-mix(in srgb, var(--who) 16%, #fbf6e9);
   font-size: 20px;
   padding: 5px 7px;
-  background: #fbf6e9;
-  border: 2px solid #3a2d24;
+  background: var(--paper);
+  border: 3px solid var(--who);
   border-radius: 14px;
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
@@ -215,24 +348,78 @@ button.on {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: -7px;
+  bottom: -8px;
   width: 8px;
   height: 8px;
   margin-left: -5px;
-  background: #fbf6e9;
-  border: solid #3a2d24;
-  border-width: 0 2px 2px 0;
+  background: var(--paper);
+  border: solid var(--who);
+  border-width: 0 3px 3px 0;
   transform: rotate(45deg);
 }
 
 /* On the way to do it: a thought, not yet a deed. */
 .bubble.thinking {
-  opacity: 0.72;
+  opacity: 0.78;
   border-style: dashed;
 }
 
 .bubble.selected {
-  border-color: #2f9fc4;
+  z-index: 2;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 3px 0 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Ill, or beside themself: a small tag on the corner of the bubble. */
+.bubble-tag {
+  position: absolute;
+  right: -11px;
+  bottom: -7px;
+  font-size: 13px;
+  padding: 2px;
+  background: var(--paper);
+  border: 2px solid var(--who);
+  border-radius: 50%;
+  z-index: 1;
+}
+
+/* A passing reaction: pops up at the top corner. */
+.bubble-reaction {
+  position: absolute;
+  right: -15px;
+  top: -15px;
+  font-size: 16px;
+  padding: 3px;
+  background: #fffdf5;
+  border: 2px solid var(--who);
+  border-radius: 50%;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  z-index: 1;
+}
+
+/* Over a ghost: which way their floor is, and their initial. Small and quiet. */
+.ghost-tag {
+  --who: #fff;
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  user-select: none;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1;
+  padding: 2px 4px;
+  color: color-mix(in srgb, var(--who) 45%, #fff);
+  background: rgba(42, 32, 26, 0.55);
+  border: 1px solid color-mix(in srgb, var(--who) 70%, transparent);
+  border-radius: 7px;
+  opacity: 0.7;
+}
+
+.ghost-tag.selected {
+  opacity: 1;
+  border-color: #fff;
 }
 
 .badge {
@@ -246,15 +433,18 @@ button.on {
 /* The Inspector: one character's front page */
 .inspector {
   position: absolute;
+  --who: #fff;
   right: 12px;
-  top: 56px;
-  width: 300px;
-  max-height: calc(100% - 140px);
+  top: 50px;
+  width: 316px;
+  /* Never taller than the window: it scrolls, and its sections fold away. */
+  max-height: calc(100% - 62px);
   overflow-y: auto;
-  padding: 10px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+  border-top: 4px solid var(--who);
 }
 
 .inspector .who {
@@ -271,13 +461,45 @@ button.on {
 .inspector .who-name {
   font-weight: bold;
   font-size: 16px;
+  color: color-mix(in srgb, var(--who) 55%, #fff);
 }
 
 .inspector .who-about,
+.inspector .who-hook,
 .inspector .why,
 .inspector .label {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* A section's heading is a button: a click folds the section away. */
+.inspector .fold {
+  align-self: flex-start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.inspector .fold::before {
+  content: '▾ ';
+}
+
+.inspector .closed .fold::before {
+  content: '▸ ';
+}
+
+.inspector .closed > :not(.fold) {
+  display: none;
+}
+
+.inspector .fold:hover {
+  color: var(--text);
+}
+
+.inspector .state {
+  font-size: 12px;
+  color: #ffc9a3;
 }
 
 .inspector .close {
@@ -331,9 +553,25 @@ button.on {
 .inspector .section {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-top: 8px;
+  gap: 2px;
+  padding-top: 5px;
   border-top: 2px solid var(--panel-edge);
+}
+
+/* Eight needs in two columns, to keep the panel short. */
+.inspector .needs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+  row-gap: 1px;
+  font-size: 12px;
+}
+
+.inspector .feelings,
+.inspector .family {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .inspector .doing {
@@ -362,20 +600,88 @@ button.on {
   background: var(--accent);
 }
 
-.need {
+.need,
+.meter,
+.relation {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .need-name {
-  width: 62px;
+  width: 52px;
 }
 
 .need-value {
-  width: 26px;
+  width: 24px;
   text-align: right;
   color: var(--muted);
+}
+
+.meter,
+.relation {
+  font-size: 12px;
+}
+
+.meter .bar {
+  position: relative;
+}
+
+/* The steps of the Stress table, marked faintly on the bar. */
+.meter .tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(241, 228, 200, 0.4);
+}
+
+.meter-word {
+  width: 104px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* How this person stands with another: the bar grows from the middle. */
+.relation {
+  --who: #fff;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.relation:hover .relation-name {
+  text-decoration: underline;
+}
+
+.relation-name {
+  width: 52px;
+  font-weight: bold;
+  color: color-mix(in srgb, var(--who) 55%, #fff);
+}
+
+.relation-role {
+  width: 52px;
+  color: var(--muted);
+}
+
+.bar.affinity {
+  position: relative;
+  background:
+    linear-gradient(var(--muted), var(--muted)) center / 1px 100% no-repeat,
+    var(--panel-dark);
+}
+
+.bar.affinity .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.bar.affinity .fill.cold {
+  background: #d9534a;
 }
 
 .need.low .fill {
@@ -484,4 +790,97 @@ button.on {
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* The Chronicle: the family's story so far */
+.chronicle {
+  position: absolute;
+  left: 196px;
+  top: 140px;
+  width: 380px;
+  max-width: calc(100% - 208px);
+  max-height: calc(100% - 230px);
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  z-index: 3;
+}
+
+.chronicle-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--panel-edge);
+}
+
+.chronicle-title {
+  font-weight: bold;
+}
+
+.chronicle .close {
+  min-width: 0;
+  padding: 1px 7px;
+}
+
+.chronicle-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 4px;
+}
+
+.chronicle-day {
+  position: sticky;
+  top: 0;
+  padding: 4px 0 2px;
+  font-weight: bold;
+  color: var(--accent);
+  background: var(--panel);
+}
+
+.chronicle-day span {
+  font-weight: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chronicle-line {
+  --who: #fff;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 1px 4px;
+  text-align: left;
+  font-size: 13px;
+  background: none;
+  border: 0;
+  border-left: 3px solid var(--who);
+}
+
+.chronicle-line:hover {
+  background: var(--panel-dark);
+}
+
+.chronicle-clock {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chronicle-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+}
+
+.chronicle-text b {
+  color: color-mix(in srgb, var(--who) 55%, #fff);
+}
+
+.chronicle-empty {
+  color: var(--muted);
+  padding: 6px 0;
 }

@@ -1,11 +1,12 @@
 import { dateAtTick } from '../core/calendar.ts';
-import type { Rng } from '../core/rng.ts';
 import { fill } from '../core/text.ts';
 import { distanceMap } from '../path/astar.ts';
-import type { TilePos, WorldObject } from '../world/types.ts';
+import type { Sim } from '../sim.ts';
+import type { Room, TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { CLEAN, DIRTY, REPAIR, type ActionCatalog, type ActionDef } from './actions.ts';
-import { tileOf, type Character, type Option } from './character.ts';
+import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, type ActionCatalog, type ActionDef } from './actions.ts';
+import { bedHours, energyState, hasQuirk, tileOf, type Character, type Option } from './character.ts';
+import { companyFactor } from './company.ts';
 import { NEEDS, NEED_INFO, urgency, type Need } from './needs.ts';
 
 /** Score lost per tile of walking. */
@@ -21,10 +22,21 @@ const BEDTIME_BONUS = 25;
 const EXHAUSTED = 25;
 const OTHER_BED_FACTOR = 0.4;
 const REPAIR_SCORE = 13;
+/** Spouses who stand this badly with each other do not share a bed tonight (section 4.9). */
+const QUARREL = 10;
+/** Someone ill takes to their bed by day, but only while there is sleep left in them. */
+const RESTED = 85;
 
+/** The hours the house as a whole is in bed: the night that can run fast. */
 export function isNight(tick: number): boolean {
   const hour = dateAtTick(tick).hour;
   return hour >= 22 || hour < 6;
+}
+
+/** Whether it is this character's own time to be in bed. */
+export function inBedtime(c: Character, tick: number): boolean {
+  const [bed, up] = bedHours(c);
+  return inHours([bed % 24, up], tick);
 }
 
 function inHours(hours: [number, number], tick: number): boolean {
@@ -33,9 +45,56 @@ function inHours(hours: [number, number], tick: number): boolean {
   return hours[0] <= hours[1] ? now >= hours[0] && now < hours[1] : now >= hours[0] || now < hours[1];
 }
 
-/** How much less fun an action is when it was done a lot lately. */
+/** How much less fun something is when it was done a lot lately (section 5, variety). */
+export function staleness(c: Character, key: string): number {
+  return 1 / (1 + 0.6 * (c.recent[key] ?? 0));
+}
+
 export function varietyFactor(c: Character, object: WorldObject, action: ActionDef): number {
-  return 1 / (1 + 0.6 * (c.recent[`${object.type.id}.${action.id}`] ?? 0));
+  return staleness(c, `${object.type.id}.${action.id}`);
+}
+
+/** A hobby multiplies the Fun of what belongs to it (section 4.4). Anything not a hobby of theirs leaves them cold. */
+export function hobbyFactor(c: Character, action: ActionDef): number {
+  if (!action.hobby) return 1;
+  return 0.4 + (c.hobbies[action.hobby] ?? 20) * 0.011;
+}
+
+/** How much of an action's Fun this character gets out of it right now. */
+export function funFactor(c: Character, object: WorldObject, action: ActionDef): number {
+  return varietyFactor(c, object, action) * hobbyFactor(c, action);
+}
+
+/** How many places an action takes up: lying down on the sofa takes all of it. */
+export function placesNeeded(object: WorldObject, action: ActionDef): number {
+  const stretchedOut = action.on === true && action.pose === 'lie' && !/bed$/.test(object.type.id);
+  return stretchedOut ? (object.type.capacity ?? 1) : 1;
+}
+
+/** Whether there is room on an object for this character (who may be on it already). */
+export function isFree(object: WorldObject, id: number, places = 1): boolean {
+  let others = 0;
+  for (const user of object.users) if (user !== id) others++;
+  return others + places <= (object.type.capacity ?? 1);
+}
+
+/**
+ * Whether a bathroom is not this character's to walk into: someone has it, or
+ * others are already waiting for it and they would be jumping the queue.
+ */
+export function bathroomTaken(room: Room, id: number): boolean {
+  if (!room.bathroom) return false;
+  if (room.user !== null) return room.user !== id;
+  return room.queue.length > 0 && room.queue[0] !== id;
+}
+
+/** Dirt at which this character thinks something needs cleaning: the neat sooner, the sloppy later. */
+export function dirtLimit(c: Character): number {
+  return DIRTY - (c.personality.neatness - 50) * 0.4;
+}
+
+function tidiness(c: Character): number {
+  return (0.5 + c.personality.neatness / 100) * (c.stage === 'child' ? 0.5 : 1);
 }
 
 /**
@@ -46,7 +105,7 @@ export function varietyFactor(c: Character, object: WorldObject, action: ActionD
 export function needScore(
   c: Character,
   action: ActionDef,
-  funFactor: number,
+  fun: number,
   effects: Partial<Record<Need, number>> = action.effects,
 ): { score: number; top: Need | null } {
   let score = 0;
@@ -58,7 +117,7 @@ export function needScore(
     const value = c.needs[need];
     let part: number;
     if (amount > 0) {
-      const offered = action.until === need ? 100 : amount * (need === 'fun' ? funFactor : 1);
+      const offered = action.until === need ? 100 : amount * (need === 'fun' ? fun : 1);
       part = urgency(value) * Math.min(offered, 100 - value);
     } else {
       part = urgency(value) * amount;
@@ -98,13 +157,23 @@ export function chainEffects(catalog: ActionCatalog, action: ActionDef): Partial
   return total;
 }
 
+/** What ends up being eaten, if anything: cooking leads to a meal. */
+export function chainFood(catalog: ActionCatalog, action: ActionDef): string | null {
+  let current: ActionDef | null = action;
+  for (let guard = 0; current && guard < 5; guard++) {
+    if (current.food) return current.food;
+    current = current.then ? catalog.find(current.then.type, current.then.action) : null;
+  }
+  return null;
+}
+
 /** The dirtiest thing an action would clean in the object's room. */
 export function dirtiestCleanable(world: World, object: WorldObject, types: readonly string[]): number {
-  const room = world.roomAtTile(object.level, object.x, object.y);
+  const room = world.roomOf(object);
   let worst = 0;
   for (const other of world.objects) {
     if (!types.includes(other.type.id) || other.dirt <= worst) continue;
-    if (world.roomAtTile(other.level, other.x, other.y) === room) worst = other.dirt;
+    if (world.roomOf(other) === room) worst = other.dirt;
   }
   return worst;
 }
@@ -119,77 +188,263 @@ function nearest(world: World, dist: Float64Array, tiles: readonly TilePos[]): n
 }
 
 /**
- * Scores every advert the character could act on, best first
- * (docs/design.md section 5). Hobbies, personality, habits, desires and company
- * join the formula in later steps.
+ * How much this character wants to do this at this object right now, walking
+ * aside: needs, hobbies, tastes, temperament and company. Null if they would
+ * never think of it by themselves. Used for choosing, and to tell whether an
+ * order goes against the grain.
  */
-export function weigh(world: World, catalog: ActionCatalog, rng: Rng, tick: number, c: Character): Option[] {
+export function appeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
+  const { world, catalog, tick } = sim;
+  if (action === REPAIR) {
+    if (!object.broken || c.stage === 'child') return null;
+    const skill = Math.min(1.3, Math.max(0.25, c.skills.handiness / 7));
+    // A house with no working toilet is an emergency: the last one cannot wait.
+    const isToilet = catalog.own(object.type.id).some((a) => (a.effects.bladder ?? 0) > 0);
+    const lastOne = isToilet && !world.objects.some((o) => o.type.id === object.type.id && !o.broken);
+    const score = REPAIR_SCORE * skill * (c.stage === 'teen' ? 0.5 : 1) + (lastOne ? 12 : 0);
+    return { score, why: lastOne ? 'nothing else works' : 'it is broken' };
+  }
+  if (action === CLEAN) {
+    if (object.dirt < dirtLimit(c)) return null;
+    return { score: (5 + object.dirt * 0.08) * tidiness(c), why: 'it is filthy' };
+  }
+  if (action.hidden || action.autonomous === false) return null;
+  if (action.stages && !action.stages.includes(c.stage)) return null;
+  if (action.hours && !inHours(action.hours, tick)) return null;
+  if (action.when && !NEEDS.every((n) => action.when![n] === undefined || c.needs[n] < action.when![n]!)) return null;
+
+  const night = inBedtime(c, tick);
+  const realSleep = action.sleep === true && action.until !== undefined;
+  const ill = c.sick !== null && c.sick.kind !== 'hangover';
+  if (realSleep && !night && c.needs.energy >= (ill ? RESTED : EXHAUSTED)) return null;
+
+  if (action.cleans) {
+    const dirt = dirtiestCleanable(world, object, action.cleans);
+    if (dirt < dirtLimit(c) || c.stage === 'child') return null;
+    return { score: (7 + dirt * 0.08) * tidiness(c), why: 'the kitchen is a mess' };
+  }
+
+  const { score: base, top } = needScore(c, action, funFactor(c, object, action), chainEffects(catalog, action));
+  let score = base;
+  let why = top ? NEED_INFO[top].low : 'nothing better to do';
+
+  const fondness = action.hobby ? (c.hobbies[action.hobby] ?? 0) : 0;
+  if (top === 'fun' && fondness >= 60) why = 'loves it';
+  // The lively cannot sit still for long: their favourite things pull harder (section 4.2).
+  if (fondness >= 80) score += Math.max(0, c.personality.activity - 50) * 0.07;
+  const food = chainFood(catalog, action);
+  if (food && c.likes.includes(food)) score += 2.5;
+  if (food && c.hates.includes(food)) score *= 0.6;
+  // Nobody wants the same thing to eat three times a day.
+  if (food) score *= 0.4 + 0.6 * varietyFactor(c, object, action);
+  if (action.active) {
+    score *= 0.55 + c.personality.activity / 100;
+    if (energyState(c) === 'hyper') {
+      score += 5;
+      why = 'full of beans';
+    }
+    if (ill) score *= 0.3;
+  }
+  if (c.stress >= 60 && action.hobby && (c.hobbies[action.hobby] ?? 0) >= 85) {
+    // Coping, each in their own way (section 4.7).
+    score += 6;
+    why = 'needs to unwind';
+  }
+  if (action.sleep && ill && c.needs.energy < RESTED) {
+    score += 8;
+    why = 'feeling ill';
+  }
+  if (action.alcohol && c.stress >= 40) {
+    // Coping (section 4.7).
+    score += 5;
+    why = 'needs a drink';
+  }
+  if (realSleep && night) {
+    // Being in bed at night is a duty that is due.
+    score += BEDTIME_BONUS;
+    why = 'bedtime';
+    // First the toilet and a glass of water, or the night will be a short one.
+    if (c.needs.bladder < 55 || c.needs.thirst < 45) score -= 12;
+  }
+  if (action.sleep && c.bed !== null && object.index !== c.bed && (realSleep || /bed$/.test(object.type.id))) {
+    // Someone else's bed, or the sofa: only when their own cannot be had, and reluctantly.
+    if (ownBedFree(sim, c)) return null;
+    score *= OTHER_BED_FACTOR;
+    // Least of all a bed in someone else's room: the sofa comes first (section 4.9).
+    const owners = world.roomOf(object)?.owners ?? [];
+    if (owners.length > 0 && !owners.includes(c.name)) score *= 0.5;
+  }
+  if (action.sleep && object.index === c.bed && sharedWithFoe(c, object)) return null;
+
+  score *= companyFactor(sim, c, object, action);
+  if (c.shame >= 30 && othersIn(sim, c, object) > 0) score *= 0.6;
+  return { score, why };
+}
+
+function ownBedFree(sim: Sim, c: Character): boolean {
+  const own = sim.world.objects[c.bed!]!;
+  if (own.broken || !isFree(own, c.id) || (c.avoid[own.index] ?? 0) > sim.tick) return false;
+  return !sharedWithFoe(c, own);
+}
+
+/** After a quarrel one of the two takes the sofa (section 4.9). */
+function sharedWithFoe(c: Character, bed: WorldObject): boolean {
+  for (const user of bed.users) {
+    if (user !== c.id && (c.relations[user]?.affinity ?? 0) < QUARREL) return true;
+  }
+  return false;
+}
+
+function othersIn(sim: Sim, c: Character, object: WorldObject): number {
+  const room = sim.world.roomOf(object);
+  let n = 0;
+  for (const o of sim.characters) {
+    if (o !== c && !o.pose.asleep && sim.world.roomAtTile(o.level, Math.floor(o.x), Math.floor(o.y)) === room) n++;
+  }
+  return n;
+}
+
+/**
+ * Scores everything the character could do, best first (docs/design.md
+ * section 5): every advert in the house, and every person they could turn to.
+ * It rolls the dice for the small random part of each score, so it is part of
+ * the game's course: the UI must read `c.options`, never call this.
+ */
+export function weigh(sim: Sim, c: Character): Option[] {
+  const { world, catalog, rng, tick } = sim;
   const dist = distanceMap(world, tileOf(c));
-  const night = isNight(tick);
   const options: Option[] = [];
-  const add = (object: WorldObject, action: ActionDef, score: number, why: string, walk: number): void => {
+  const add = (object: WorldObject, action: ActionDef, score: number, why: string, tiles: number, penalty: number, extraMinutes: number): void => {
+    const walk = tiles * WALK_COST;
     options.push({
       object: object.index,
+      person: null,
       action: action.id,
       label: fill(action.label, object.type.name),
-      score: score - walk + (rng.next() - 0.5) * NOISE,
+      score: score - walk - penalty + (rng.next() - 0.5) * NOISE,
       why,
-      minutes: walk / WALK_COST / TILES_PER_MINUTE + chainMinutes(catalog, action),
+      minutes: tiles / TILES_PER_MINUTE + chainMinutes(catalog, action) + extraMinutes,
     });
   };
 
   for (const object of world.objects) {
-    if (object.user !== null && object.user !== c.id) continue;
     if ((c.avoid[object.index] ?? 0) > tick) continue;
-    const d = nearest(world, dist, object.useTiles);
+    // A bathroom someone else has: it can be waited for, at a price (section 6.1).
+    const room = world.roomOf(object);
+    const taken = room !== null && bathroomTaken(room, c.id);
+    let d: number;
+    let waitScore = 0;
+    let waitMinutes = 0;
+    if (taken) {
+      d = Infinity;
+      for (const door of world.doorsOf(room)) d = Math.min(d, dist[world.nodeId(world.doorTiles(room, door).outside)]!);
+      waitScore = 6 + 4 * room.queue.length;
+      waitMinutes = 8 * (room.queue.length + 1);
+    } else {
+      if (!isFree(object, c.id)) continue;
+      d = nearest(world, dist, object.useTiles);
+    }
     if (d === Infinity) continue;
-    const walk = d * WALK_COST;
 
     if (object.broken) {
-      add(object, REPAIR, REPAIR_SCORE, 'it is broken', walk);
+      const mend = appeal(sim, c, object, REPAIR);
+      if (mend) add(object, REPAIR, mend.score, mend.why, d, waitScore, waitMinutes);
       continue;
     }
-    if (object.dirt >= DIRTY) add(object, CLEAN, 5 + object.dirt * 0.08, 'it is filthy', walk);
+    const clean = appeal(sim, c, object, CLEAN);
+    if (clean) add(object, CLEAN, clean.score, clean.why, d, waitScore, waitMinutes);
 
     for (const action of catalog.own(object.type.id)) {
-      if (action.hidden || action.autonomous === false) continue;
-      if (action.hours && !inHours(action.hours, tick)) continue;
-      if (action.when && !NEEDS.every((n) => action.when![n] === undefined || c.needs[n] < action.when![n]!)) continue;
-      const realSleep = action.sleep === true && action.until !== undefined;
-      if (realSleep && !night && c.needs.energy >= EXHAUSTED) continue;
+      if (!taken && !isFree(object, c.id, placesNeeded(object, action))) continue;
+      const wanted = appeal(sim, c, object, action);
+      if (wanted) add(object, action, wanted.score, wanted.why, d, waitScore, waitMinutes);
+    }
+  }
 
-      if (action.cleans) {
-        const dirt = dirtiestCleanable(world, object, action.cleans);
-        if (dirt >= DIRTY) add(object, action, 7 + dirt * 0.08, 'the kitchen is a mess', walk);
-        continue;
-      }
-
-      const { score: base, top } = needScore(c, action, varietyFactor(c, object, action), chainEffects(catalog, action));
-      let score = base;
-      let why = top ? NEED_INFO[top].low : 'nothing better to do';
-      if (realSleep && night) {
-        // Being in bed at night is a duty that is due.
-        score += BEDTIME_BONUS;
-        why = 'bedtime';
-      }
-      if (action.sleep && c.bed !== null && object.index !== c.bed && /bed$/.test(object.type.id)) {
-        // Someone else's bed: only when their own cannot be had, and reluctantly.
-        const own = world.objects[c.bed]!;
-        const ownFree = !own.broken && (own.user === null || own.user === c.id) && (c.avoid[own.index] ?? 0) <= tick;
-        if (ownFree) continue;
-        score *= OTHER_BED_FACTOR;
-      }
-      add(object, action, score, why, walk);
+  // --- The others in the house.
+  for (const other of sim.characters) {
+    if (other === c || other.pose.asleep || other.activity === 'on-stairs') continue;
+    const where = tileOf(other);
+    const d = dist[world.nodeId(where)]!;
+    if (d === Infinity) continue;
+    if (world.roomAtTile(where.level, where.x, where.y)?.bathroom) continue;
+    const walk = Math.max(0, d - 1) * WALK_COST;
+    for (const action of [CHAT, HUG, ROW, PRANK, COMFORT]) {
+      const wanted = socialAppeal(sim, c, other, action);
+      if (!wanted) continue;
+      options.push({
+        object: null,
+        person: other.id,
+        action: action.id,
+        label: action.label.replace('{name}', other.name),
+        score: wanted.score - walk + (rng.next() - 0.5) * NOISE,
+        why: wanted.why,
+        minutes: walk / WALK_COST / TILES_PER_MINUTE + action.minutes,
+      });
     }
   }
   return options.sort((a, b) => b.score - a.score);
+}
+
+/** How much one character wants to turn to another, and what for (sections 4.8 and 4.9). */
+export function socialAppeal(sim: Sim, c: Character, other: Character, action: ActionDef): { score: number; why: string } | null {
+  const relation = c.relations[other.id];
+  const affinity = relation?.affinity ?? 0;
+  const role = relation?.role ?? null;
+  const stale = staleness(c, `social.${action.id}`);
+  const shy = Math.max(0.2, 1 - c.shame / 120);
+  const beside = sim.world.roomAtTile(c.level, Math.floor(c.x), Math.floor(c.y)) === sim.world.roomAtTile(other.level, Math.floor(other.x), Math.floor(other.y));
+
+  if (action === CHAT) {
+    if (other.meltdown) return null;
+    const { score } = needScore(c, action, stale);
+    const warmth = Math.max(0.2, 0.7 + affinity / 150);
+    return { score: score * warmth * (0.6 + c.personality.extraversion / 125) * shy * stale, why: NEED_INFO.social.low };
+  }
+  if (action === HUG) {
+    if (affinity < 35 || other.meltdown?.style === 'rage') return null;
+    let bonus = 0;
+    if (role === 'spouse') bonus = 4;
+    else if (role === 'parent' && c.stage === 'child') bonus = 5;
+    else if (role === 'child' && other.stage === 'child') bonus = 2;
+    if (other.mood < -20 || other.stress > 60) bonus += 3;
+    const { score } = needScore(c, action, 1);
+    let total = (score + bonus) * (0.5 + c.personality.kindness / 100) * stale * stale * shy;
+    // Teens are embarrassed by hugs (section 4.9).
+    if (c.stage === 'teen' || other.stage === 'teen') total *= 0.3;
+    return { score: total, why: 'fond of ' + other.name };
+  }
+  if (action === ROW) {
+    // Whoever has just had it out with someone, or has just blown their top, has had enough for now.
+    if (c.moodlets.some((m) => m.id === `row-${other.id}` || m.id === 'meltdown')) return null;
+    let score = (c.stress - 20) * 0.3 - Math.max(-40, affinity) * 0.12 - c.personality.kindness * 0.04 - c.personality.calm * 0.04;
+    if (hasQuirk(c, 'abrasive')) score += 4;
+    if (role === 'sibling' && beside) score += 3;
+    if (c.mood < -30) score += 3;
+    if (other.meltdown || other.sick) score -= 6;
+    return score > 0 ? { score: score * stale * stale, why: affinity < 0 ? `cannot stand ${other.name} today` : 'on edge' } : null;
+  }
+  if (action === PRANK) {
+    const prankster = hasQuirk(c, 'prankster');
+    if (!prankster && !(c.personality.playfulness >= 70 && c.stress >= 75)) return null;
+    if (other.meltdown || other.sick) return null;
+    const { score } = needScore(c, action, stale);
+    return { score: score * 0.8 + (prankster ? 2 : 0) * stale, why: 'cannot resist' };
+  }
+  if (action === COMFORT) {
+    if (c.personality.kindness < 60) return null;
+    const needsIt = other.sick !== null || other.stress >= 65 || other.meltdown?.style === 'cry';
+    if (!needsIt) return null;
+    return { score: (9 + c.personality.kindness * 0.05 + affinity * 0.03) * stale, why: `${other.name} is having a hard time` };
+  }
+  return null;
 }
 
 /**
  * Picks at random among the top three scores, weighted by score, so that
  * behaviour is not robotic. Returns null if nothing is worth doing.
  */
-export function choose(rng: Rng, options: readonly Option[]): Option | null {
+export function choose(rng: { next(): number }, options: readonly Option[]): Option | null {
   const top = options.slice(0, 3).filter((o) => o.score >= MIN_SCORE);
   if (top.length === 0) return null;
   let total = 0;

@@ -1,9 +1,10 @@
 /**
- * Balance report: runs some game days with no graphics and prints, per
- * character and day, the hours spent on each activity, the lowest each need
- * got, and the notable events.
+ * Balance report: runs some game days with no graphics and prints, for each
+ * member of the family, where the hours went, the lowest each need got, mood
+ * and Stress, and then the Chronicle: what happened that was worth telling.
  *
- *   npm run balance -- --days 3 --seed 1
+ *   npm run balance -- --days 7 --seed 1
+ *   npm run balance -- --days 7 --seed 1 --chronicle     (every entry, not only the counts)
  */
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAKS } from '../src/data/families.ts';
@@ -11,7 +12,7 @@ import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { actionOf } from '../src/sim/agent/life.ts';
 import { NEEDS, NEED_INFO, type Need } from '../src/sim/agent/needs.ts';
-import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, dateAtTick } from '../src/sim/core/calendar.ts';
+import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, dateAtTick, formatClock } from '../src/sim/core/calendar.ts';
 import { Sim } from '../src/sim/sim.ts';
 
 function arg(name: string, fallback: number): number {
@@ -20,62 +21,68 @@ function arg(name: string, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
 }
 
-const days = arg('days', 3);
+const days = arg('days', 7);
 const seed = arg('seed', 1);
-const NOTABLE = ['accident', 'collapsed', 'broke', 'repaired', 'cleaned', 'refused', 'no-route'];
+const showChronicle = process.argv.includes('--chronicle');
 
 const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed });
 
-interface DayReport {
-  title: string;
+interface Report {
   ticksBy: Map<string, number>;
   lowest: Record<Need, number>;
   moodSum: number;
-  events: Map<string, number>;
+  stressSum: number;
+  stressMax: number;
 }
 
-function newDay(title: string): DayReport {
+const reports: Report[] = sim.characters.map(() => {
   const lowest = {} as Record<Need, number>;
   for (const need of NEEDS) lowest[need] = 100;
-  return { title, ticksBy: new Map(), lowest, moodSum: 0, events: new Map() };
+  return { ticksBy: new Map(), lowest, moodSum: 0, stressSum: 0, stressMax: 0 };
+});
+
+const total = days * TICKS_PER_DAY;
+for (let t = 0; t < total; t++) {
+  sim.step();
+  for (const c of sim.characters) {
+    const report = reports[c.id]!;
+    const task = c.task;
+    let key: string;
+    if (!task) key = c.route.length > 0 ? 'Walking' : 'Idle';
+    else if (task.phase === 'waiting') key = 'Waiting for the bathroom';
+    else if (task.phase === 'going') key = 'Walking';
+    else key = actionOf(sim, task).label.replace('{name}', task.person === null ? 'things' : 'someone');
+    report.ticksBy.set(key, (report.ticksBy.get(key) ?? 0) + 1);
+    for (const need of NEEDS) if (c.needs[need] < report.lowest[need]) report.lowest[need] = c.needs[need];
+    report.moodSum += c.mood;
+    report.stressSum += c.stress;
+    if (c.stress > report.stressMax) report.stressMax = c.stress;
+  }
 }
 
+console.log(`Seed ${seed}, ${days} game days.`);
 for (const c of sim.characters) {
-  const reports: DayReport[] = [];
-  let seen = 0;
-  // One character for now; with more, each needs their own run of the same seed.
-  for (let day = 0; day < days; day++) {
-    const date = dateAtTick(sim.tick);
-    const report = newDay(`${date.weekday}, day ${date.day} (from ${String(date.hour).padStart(2, '0')}:00)`);
-    for (let t = 0; t < TICKS_PER_DAY; t++) {
-      sim.step();
-      const task = c.task;
-      const key = task ? (task.phase === 'doing' ? actionOf(sim, task).label.replace('{name}', 'things') : 'Walking') : c.route.length > 0 ? 'Walking' : 'Idle';
-      report.ticksBy.set(key, (report.ticksBy.get(key) ?? 0) + 1);
-      for (const need of NEEDS) if (c.needs[need] < report.lowest[need]) report.lowest[need] = c.needs[need];
-      report.moodSum += c.mood;
-      while (seen < sim.eventCount) {
-        const event = sim.events[sim.events.length - (sim.eventCount - seen)];
-        seen++;
-        if (event && event.character === c.id && NOTABLE.includes(event.kind)) {
-          report.events.set(event.kind, (report.events.get(event.kind) ?? 0) + 1);
-        }
-      }
-    }
-    reports.push(report);
+  const report = reports[c.id]!;
+  console.log(`\n##### ${c.name} ${c.surname} (${c.age}, ${c.job.toLowerCase()})`);
+  const rows = [...report.ticksBy.entries()].sort((a, b) => b[1] - a[1]).slice(0, process.argv.includes("--all") ? 40 : 12);
+  for (const [label, ticks] of rows) {
+    const hours = ticks / TICKS_PER_GAME_HOUR / days;
+    if (hours >= 0.05) console.log(`  ${hours.toFixed(1).padStart(5)} h a day  ${label}`);
   }
+  console.log(`  Lowest: ${NEEDS.map((n) => `${NEED_INFO[n].label} ${Math.round(report.lowest[n])}`).join(', ')}`);
+  console.log(`  Mood on average ${Math.round(report.moodSum / total)}; Stress on average ${Math.round(report.stressSum / total)}, at most ${Math.round(report.stressMax)}`);
+  const others = sim.characters.filter((o) => o !== c).map((o) => `${o.name} ${Math.round(c.relations[o.id]?.affinity ?? 0)}`);
+  console.log(`  Affinity: ${others.join(', ')}`);
+}
 
-  console.log(`\n##### ${c.name} ${c.surname}, seed ${seed}`);
-  for (const report of reports) {
-    console.log(`\n--- ${report.title}`);
-    const rows = [...report.ticksBy.entries()].sort((a, b) => b[1] - a[1]);
-    for (const [label, ticks] of rows) {
-      const hours = ticks / TICKS_PER_GAME_HOUR;
-      if (hours >= 0.05) console.log(`  ${hours.toFixed(1).padStart(5)} h  ${label}`);
-    }
-    console.log(`  Lowest: ${NEEDS.map((n) => `${NEED_INFO[n].label} ${Math.round(report.lowest[n])}`).join(', ')}`);
-    console.log(`  Average mood: ${Math.round(report.moodSum / TICKS_PER_DAY)}`);
-    const events = [...report.events.entries()].map(([kind, n]) => `${kind} ×${n}`).join(', ');
-    console.log(`  Events: ${events || 'none'}`);
+console.log('\n##### The Chronicle');
+const counts = new Map<string, number>();
+for (const entry of sim.chronicle) counts.set(entry.kind, (counts.get(entry.kind) ?? 0) + 1);
+console.log(`  ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ×${n}`).join(', ') || 'nothing'}`);
+console.log(`  Not in the Chronicle: no-route ×${sim.countOf('no-route')}, refused ×${sim.countOf('refused')}, chats ×${sim.countOf('chat')}`);
+if (showChronicle) {
+  for (const entry of sim.chronicle) {
+    const date = dateAtTick(entry.tick);
+    console.log(`  ${date.weekday.slice(0, 3)} ${formatClock(date)}  ${entry.text}`);
   }
 }

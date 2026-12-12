@@ -1,8 +1,41 @@
 import type { GameView } from '../render/view.ts';
 import { DIRTY } from '../sim/agent/actions.ts';
-import { actionOf } from '../sim/agent/life.ts';
+import { iconOf } from '../sim/agent/life.ts';
 import type { Sim } from '../sim/sim.ts';
-import { el, setText } from './dom.ts';
+import { css, el, setText } from './dom.ts';
+import { MELTDOWN_ICONS } from './words.ts';
+
+/**
+ * At 30x a task can come and go between two frames. A bubble that kept up
+ * would flicker, so what it shows stays for at least this long, in real
+ * milliseconds.
+ */
+const ICON_HOLD = 380;
+const ICON_GAP = 250;
+const REACTION_HOLD = 800;
+/** The room a bubble takes on the page, tail included, in pixels. Bubbles closer than this are stacked. */
+const BUBBLE_WIDTH = 42;
+const BUBBLE_HEIGHT = 44;
+
+/** One character's bubble, the marker that stands in for it on other floors, and what they last showed. */
+interface Bubble {
+  box: HTMLElement;
+  icon: HTMLElement;
+  tag: HTMLElement;
+  reaction: HTMLElement;
+  marker: HTMLElement;
+  shown: string;
+  shownAt: number;
+  /** When there was last something to show. */
+  wantedAt: number;
+  reacting: string;
+  reactingAt: number;
+  reactingSeen: number;
+  /** Where the bubble points on the page this frame, and how far it is raised to clear another bubble. */
+  x: number;
+  y: number;
+  lift: number;
+}
 
 /**
  * Things that float over the 3D view: a thought bubble over each character
@@ -10,10 +43,11 @@ import { el, setText } from './dom.ts';
  */
 export class Overlays {
   private readonly layer = el('div', 'overlays');
-  private readonly bubbles = new Map<number, HTMLElement>();
+  private readonly bubbles = new Map<number, Bubble>();
   private readonly badges = new Map<number, HTMLElement>();
   private readonly sim: Sim;
   private readonly view: GameView;
+  private lastUpdate = 0;
 
   constructor(root: HTMLElement, sim: Sim, view: GameView) {
     this.sim = sim;
@@ -21,35 +55,87 @@ export class Overlays {
     root.append(this.layer);
   }
 
-  /** Called every frame, after the view has drawn. */
-  update(): void {
+  /** Called every frame, after the view has drawn. `now` is real time in milliseconds. */
+  update(now = performance.now()): void {
     const sim = this.sim;
+    const shown: Bubble[] = [];
     for (const c of sim.characters) {
-      // Asleep shows sleep; otherwise the thing in hand, or the thing they are off to do.
-      let icon = '';
-      let thinking = false;
-      if (c.pose.asleep) icon = '💤';
-      else if (c.task) {
-        icon = actionOf(sim, c.task).icon;
-        thinking = c.task.phase === 'going';
-      }
-      const at = icon ? this.view.bubbleAnchor(c.id) : null;
       let bubble = this.bubbles.get(c.id);
-      if (!at) {
-        if (bubble) bubble.hidden = true;
-        continue;
-      }
       if (!bubble) {
-        bubble = el('div', 'bubble');
+        bubble = this.build(css(c.color));
         this.bubbles.set(c.id, bubble);
-        this.layer.append(bubble);
       }
-      bubble.hidden = false;
-      setText(bubble, icon);
-      bubble.classList.toggle('thinking', thinking);
-      bubble.classList.toggle('selected', this.view.selected === c.id);
-      bubble.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -100%)`;
+      const at = this.view.anchor(c.id);
+      const picked = this.view.selected === c.id;
+
+      // On another floor: no bubble, only which way they are and whose ghost it is.
+      const away = at !== null && at.side !== 0;
+      bubble.marker.hidden = !away;
+      if (away) {
+        setText(bubble.marker, `${at.side > 0 ? '▲' : '▼'} ${c.name.charAt(0)}`);
+        bubble.marker.classList.toggle('selected', picked);
+        bubble.marker.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -100%)`;
+      }
+
+      // Asleep shows sleep; otherwise the thing in hand, or the thing they are off to do.
+      // Being ill or beside themself rides along as a small tag, or fills the bubble if it is empty.
+      const melting = c.meltdown ? MELTDOWN_ICONS[c.meltdown.style] : '';
+      let icon = c.pose.asleep ? '💤' : (iconOf(sim, c) ?? '');
+      let tag = `${melting && melting !== icon ? melting : ''}${c.sick ? '🤒' : ''}`;
+      if (!icon) {
+        icon = tag;
+        tag = '';
+      }
+
+      // A passing reaction pops up beside the bubble, and stays long enough to be seen.
+      const wanted = c.react?.icon ?? '';
+      if (wanted) bubble.reactingSeen = now;
+      if (wanted && wanted !== bubble.reacting && (bubble.reacting === '' || now - bubble.reactingAt >= REACTION_HOLD)) {
+        bubble.reacting = wanted;
+        bubble.reactingAt = now;
+        setText(bubble.reaction, wanted);
+        bubble.reaction.animate([{ transform: 'scale(0.3)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 260 });
+      } else if (!wanted && bubble.reacting !== '' && now - bubble.reactingSeen >= REACTION_HOLD) bubble.reacting = '';
+
+      // The icon changes at most a few times a second, and does not blink off in
+      // the moment between one task and the next.
+      if (icon) bubble.wantedAt = now;
+      const settled = icon ? now - bubble.shownAt >= ICON_HOLD : now - bubble.wantedAt >= ICON_GAP;
+      if (icon !== bubble.shown && (bubble.shown === '' || settled)) {
+        bubble.shown = icon;
+        bubble.shownAt = now;
+      }
+
+      const visible = at !== null && !away && (bubble.shown !== '' || bubble.reacting !== '');
+      bubble.box.hidden = !visible;
+      if (!visible) continue;
+      // With nothing else to show, the reaction is the bubble.
+      const alone = bubble.shown === '';
+      setText(bubble.icon, alone ? bubble.reacting : bubble.shown);
+      setText(bubble.tag, alone || bubble.shown !== icon ? '' : tag);
+      bubble.tag.hidden = bubble.tag.textContent === '';
+      bubble.reaction.hidden = alone || bubble.reacting === '';
+      bubble.box.classList.toggle('thinking', !alone && c.task !== null && c.task.phase === 'going');
+      bubble.box.classList.toggle('selected', picked);
+      bubble.x = at.x;
+      bubble.y = at.y;
+      shown.push(bubble);
     }
+
+    // People standing together would have their bubbles on top of each other:
+    // the one further up the page is raised until it clears those below it.
+    const ease = Math.min(1, Math.max(0, now - this.lastUpdate) / 100);
+    this.lastUpdate = now;
+    shown.sort((a, b) => b.y - a.y);
+    shown.forEach((bubble, i) => {
+      let top = bubble.y;
+      for (let k = 0; k < i; k++) {
+        const below = shown[k]!;
+        if (Math.abs(bubble.x - below.x) < BUBBLE_WIDTH && Math.abs(top - (below.y - below.lift)) < BUBBLE_HEIGHT) top = below.y - below.lift - BUBBLE_HEIGHT;
+      }
+      bubble.lift += (bubble.y - top - bubble.lift) * ease;
+      bubble.box.style.transform = `translate(${bubble.x.toFixed(1)}px, ${(bubble.y - bubble.lift).toFixed(1)}px) translate(-50%, -100%)`;
+    });
 
     for (const object of sim.world.objects) {
       const dirty = object.dirt >= DIRTY;
@@ -68,5 +154,21 @@ export class Overlays {
       setText(badge, `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
       badge.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
     }
+  }
+
+  /** A bubble in the character's own colour (docs/design.md section 4.11). */
+  private build(color: string): Bubble {
+    const box = el('div', 'bubble');
+    const icon = el('span', 'bubble-icon');
+    const tag = el('span', 'bubble-tag');
+    const reaction = el('span', 'bubble-reaction');
+    const marker = el('div', 'ghost-tag');
+    box.style.setProperty('--who', color);
+    marker.style.setProperty('--who', color);
+    box.append(icon, tag, reaction);
+    box.hidden = true;
+    marker.hidden = true;
+    this.layer.append(box, marker);
+    return { box, icon, tag, reaction, marker, shown: '', shownAt: 0, wantedAt: 0, reacting: '', reactingAt: 0, reactingSeen: 0, x: 0, y: 0, lift: 0 };
   }
 }

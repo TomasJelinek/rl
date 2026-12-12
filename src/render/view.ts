@@ -1,9 +1,19 @@
 import * as THREE from 'three';
-import type { Character } from '../sim/agent/character.ts';
+import { energyState, type Character } from '../sim/agent/character.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { TilePos, WorldObject } from '../sim/world/types.ts';
 import type { World } from '../sim/world/world.ts';
-import { bubbleHeight, buildCharacter, buildMarker, poseCharacter, type CharacterModel, type Stance } from './character-model.ts';
+import {
+  bubbleHeight,
+  buildCharacter,
+  dressCharacter,
+  ghostMaterial,
+  poseCharacter,
+  restingStance,
+  type CharacterModel,
+  type Stance,
+} from './character-model.ts';
+import { queueLine, queueOffset, slotOffset, stepAside, type QueueLine, type Standing } from './crowd.ts';
 import { FACING_ANGLE, HouseModel, LEVEL_HEIGHT } from './house.ts';
 import { BACKGROUND, HOVER, PATH_LINE, SELECTED, TARGET } from './palette.ts';
 
@@ -12,6 +22,16 @@ const ELEVATION = Math.PI / 6;
 const CAMERA_DISTANCE = 80;
 const MIN_ZOOM = 5;
 const MAX_ZOOM = 40;
+/** How long the floor on screen takes to fade for a peek at the one below, in seconds. */
+const PEEK_SECONDS = 0.15;
+/** How close two people come for a hug, in tiles. */
+const ARMS_LENGTH = 0.55;
+/**
+ * The part of the screen the followed person may walk about in before the
+ * camera moves: the page less these borders, in pixels. The borders are where
+ * the panels are.
+ */
+const FOLLOW_BORDER = { left: 170, right: 360, top: 130, bottom: 120 };
 
 export interface Pick {
   tile: TilePos | null;
@@ -20,14 +40,36 @@ export interface Pick {
   character: number | null;
 }
 
+/** Where a character's bubble or marker goes on the page. */
+export interface Anchor {
+  x: number;
+  y: number;
+  /** 0: on the floor on screen. +1: on a floor above it. -1: on a floor below it. */
+  side: number;
+}
+
 interface CharacterView {
   model: CharacterModel;
-  marker: THREE.Group;
   stance: Stance;
   /** 0 standing where the simulation says .. 1 settled on a piece of furniture. */
   on: number;
   /** Where on the furniture: x, height above the floor, z, and a turn of the body. */
   spot: { x: number; lift: number; z: number; turn: number };
+  /** The flat see-through material worn while on a floor that is not on screen. */
+  ghostMaterial: THREE.Material;
+  ghost: boolean;
+  shadow: boolean;
+  /** +1 above the floor on screen, -1 below it, 0 on it. */
+  side: number;
+  /** How far the figure is drawn from where the simulation has it, to keep clear of the others. */
+  nudgeX: number;
+  nudgeZ: number;
+  /** How far a ghost is drawn above or below its own floor, to stand on the one on screen. */
+  shift: number;
+  /** Where the figure was drawn last. */
+  x: number;
+  y: number;
+  z: number;
 }
 
 /** Where a body rests on each kind of furniture: seat height, and how far forward of the middle. */
@@ -62,6 +104,10 @@ export class GameView {
   showPaths = true;
   /** The character the player has picked, or null. */
   selected: number | null = null;
+  /** Whether the view keeps the picked character's floor on screen, and the character in sight. */
+  follow = true;
+  /** Whether the player wants to see through to the floor below. */
+  peek = false;
 
   private readonly world: World;
   private readonly container: HTMLElement;
@@ -84,13 +130,28 @@ export class GameView {
   private pathPoints = new Float32Array(0);
   private seconds = 0;
   private readonly scratch = new THREE.Vector3();
+  /** 0 the plain view .. 1 the floor on screen fully faded. */
+  private peekAmount = 0;
+  /** A place the camera is on its way to, or null when it is at rest. */
+  private goal: { x: number; z: number } | null = null;
+  /** The camera is catching up with the picked character. */
+  private chasing = false;
+  /** The player moved the camera by hand: leave it there until the picked person is back in sight. */
+  private handHeld = false;
+  private lastSelected: number | null = null;
+  /** The floor the picked character was on when last looked at. */
+  private followedLevel: number | null = null;
+  private readonly queueLines = new Map<number, QueueLine | null>();
+  /** This frame's figures, in the order of the simulation's characters. */
+  private readonly standing: (Standing & { level: number; wantX: number; wantZ: number })[] = [];
 
   constructor(container: HTMLElement, world: World) {
     this.container = container;
     this.world = world;
     this.level = world.map.spawn.level;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    // The stencil buffer is what keeps a ghost a flat, even shape (see ghostMaterial).
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(BACKGROUND);
     this.renderer.shadowMap.enabled = true;
@@ -179,6 +240,10 @@ export class GameView {
 
   /** Moves the view by a fraction of the screen: right is +x, down is +y. */
   pan(right: number, down: number): void {
+    // The player has taken the camera: stop any move of its own.
+    this.goal = null;
+    this.chasing = false;
+    this.handHeld = true;
     const step = this.zoom;
     const a = this.azimuth;
     // Screen right and screen down, laid flat on the ground.
@@ -189,12 +254,26 @@ export class GameView {
   }
 
   setLevel(level: number): void {
-    if (!this.world.hasLevel(level)) return;
+    if (!this.world.hasLevel(level) || level === this.level) return;
     this.level = level;
+    // Nothing lies below the cellar.
+    if (!this.canPeek) this.peek = false;
     this.house.showLevel(level);
     this.targetY = level * LEVEL_HEIGHT;
     this.hoverBox.visible = false;
     this.placeSun();
+  }
+
+  /** Whether there is a floor below the one on screen to peek at. */
+  get canPeek(): boolean {
+    return this.world.hasLevel(this.level - 1);
+  }
+
+  /** Moves the camera, smoothly, to look at a point of the map. */
+  centreOn(x: number, y: number): void {
+    this.goal = { x, z: y };
+    this.chasing = false;
+    this.handHeld = false;
   }
 
   resize(): void {
@@ -224,13 +303,15 @@ export class GameView {
     this.raycaster.setFromCamera(ndc, this.camera);
 
     // People first: they are small, and may be sitting on the furniture.
+    // Those on the floor on screen come before the ghosts of those who are not.
     let character: number | null = null;
     let nearest = Infinity;
     for (const [id, view] of this.characters) {
-      if (!view.model.group.visible) continue;
       const hit = this.raycaster.intersectObject(view.model.pickShape, false)[0];
-      if (hit && hit.distance < nearest) {
-        nearest = hit.distance;
+      if (!hit) continue;
+      const distance = hit.distance + (view.side === 0 ? 0 : 1000);
+      if (distance < nearest) {
+        nearest = distance;
         character = id;
       }
     }
@@ -277,12 +358,15 @@ export class GameView {
     return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
   }
 
-  /** The point of the page just above a character's head, or null if they are on another level. */
-  bubbleAnchor(id: number): { x: number; y: number } | null {
+  /**
+   * The point of the page just above a character's head, and whether they are
+   * on the floor on screen (a bubble goes there) or not (only a small marker).
+   */
+  anchor(id: number): Anchor | null {
     const view = this.characters.get(id);
-    if (!view || !view.model.group.visible) return null;
-    const p = view.model.group.position;
-    return this.toScreen(p.x, p.y + bubbleHeight(view.stance) * view.model.group.scale.y, p.z);
+    if (!view) return null;
+    const at = this.toScreen(view.x, view.y + bubbleHeight(view.stance) * view.model.group.scale.y, view.z);
+    return { x: at.x, y: at.y, side: view.side };
   }
 
   /** The point of the page above an object, or null if it is not on the level on screen. */
@@ -301,79 +385,283 @@ export class GameView {
    */
   render(sim: Sim, fraction: number, dtSeconds: number): void {
     this.seconds += dtSeconds;
+    this.followPicked(sim);
+    this.updatePeek(dtSeconds);
     this.updateCamera(dtSeconds);
     this.house.update(dtSeconds);
 
-    let routeOwner: Character | null = null;
-    this.selectRing.visible = false;
     const ease = Math.min(1, dtSeconds * 9);
+    const peeking = this.peekAmount > 0;
+    const shownFloor = this.level * LEVEL_HEIGHT;
+    const standing = this.standing;
+    standing.length = 0;
+
+    // --- First: where the simulation has everyone, and what each body is doing.
     for (const c of sim.characters) {
       let view = this.characters.get(c.id);
       if (!view) {
         view = {
           model: buildCharacter(c.look),
-          marker: buildMarker(0x9fd0ff),
-          stance: { stride: 0, moving: 0, sit: 0, lie: 0, use: 0, dance: 0, jump: 0 },
+          stance: restingStance(),
           on: 0,
           spot: { x: c.x, lift: 0, z: c.y, turn: 0 },
+          ghostMaterial: ghostMaterial(c.color, c.id),
+          ghost: false,
+          shadow: true,
+          side: 0,
+          nudgeX: 0,
+          nudgeZ: 0,
+          shift: c.level === this.level ? 0 : shownFloor - c.level * LEVEL_HEIGHT,
+          x: c.x,
+          y: c.height * LEVEL_HEIGHT,
+          z: c.y,
         };
-        this.scene.add(view.model.group, view.marker);
+        this.scene.add(view.model.group);
         this.characters.set(c.id, view);
       }
       const x = c.prevX + (c.x - c.prevX) * fraction;
       const y = c.prevY + (c.y - c.prevY) * fraction;
-      const floor = (c.prevHeight + (c.height - c.prevHeight) * fraction) * LEVEL_HEIGHT;
       const walking = c.activity === 'walking' || c.activity === 'on-stairs';
 
       // What the body is doing, eased so that poses flow into each other.
       const pose = c.pose;
       const on = pose.on === null ? null : sim.world.objects[pose.on]!;
-      const doing = c.task !== null && c.task.phase === 'doing';
+      const task = c.task;
+      const doing = task !== null && task.phase === 'doing';
+      const toPerson = doing && task.person !== null ? task.action : null;
+      // A meltdown should read from across the room (docs/design.md section 4.7).
+      const melt = pose.asleep ? null : (c.meltdown?.style ?? null);
+      const energy = pose.asleep ? 'normal' : energyState(c);
       const st = view.stance;
+      const to = (now: number, target: number): number => now + (target - now) * ease;
       st.stride = c.distanceWalked;
-      st.moving += ((walking ? 1 : 0) - st.moving) * ease;
-      st.sit += ((pose.kind === 'sit' ? 1 : 0) - st.sit) * ease;
-      st.lie += ((pose.kind === 'lie' ? 1 : 0) - st.lie) * ease;
-      st.use += ((pose.kind === 'use' ? 1 : 0) - st.use) * ease;
-      st.dance += ((doing && c.task!.action === 'dance' ? 1 : 0) - st.dance) * ease;
-      st.jump += ((doing && on?.type.id === 'trampoline' ? 1 : 0) - st.jump) * ease;
+      st.moving = to(st.moving, walking ? 1 : 0);
+      st.sit = to(st.sit, pose.kind === 'sit' ? 1 : 0);
+      st.lie = to(st.lie, pose.kind === 'lie' ? 1 : 0);
+      st.use = to(st.use, pose.kind === 'use' ? 1 : 0);
+      st.dance = to(st.dance, doing && task.action === 'dance' ? 1 : 0);
+      st.jump = to(st.jump, doing && on?.type.id === 'trampoline' ? 1 : 0);
+      st.hug = to(st.hug, toPerson === 'hug' || toPerson === 'comfort' ? 1 : 0);
+      st.stamp = to(st.stamp, melt === 'rage' ? 1 : toPerson === 'row' ? 0.6 : 0);
+      st.sob = to(st.sob, melt === 'cry' && !walking ? 1 : 0);
+      st.wild = to(st.wild, melt === 'chaos' ? 1 : 0);
+      st.droop = to(st.droop, melt === 'cry' || melt === 'hide' ? 1 : energy === 'exhausted' ? 0.7 : energy === 'sleepy' ? 0.35 : 0);
+      st.fidget = to(st.fidget, energy === 'hyper' ? 1 : 0);
 
       // On furniture the body moves from the tile it stood on to its place on the object.
       if (on) view.spot = restingSpot(c, on);
       else if (pose.kind === 'lie') view.spot = { x, lift: 0, z: y, turn: 0 };
       view.on += ((on ? 1 : 0) - view.on) * ease;
       if (view.on < 0.002) view.on = 0;
-      const px = x + (view.spot.x - x) * view.on;
-      const pz = y + (view.spot.z - y) * view.on;
-      const py = floor + view.spot.lift * view.on;
+      standing.push({
+        x: x + (view.spot.x - x) * view.on,
+        y: y + (view.spot.z - y) * view.on,
+        // Seated, lying or on the stairs: not one to step aside.
+        fixed: on !== null || pose.kind === 'lie' || c.activity === 'on-stairs',
+        level: c.level,
+        wantX: 0,
+        wantZ: 0,
+      });
+    }
 
-      const here = c.level === this.level;
-      view.model.group.visible = here;
-      view.marker.visible = !here;
+    this.makeRoom(sim, dtSeconds);
+
+    // --- Then: put every figure in its place.
+    let routeOwner: Character | null = null;
+    this.selectRing.visible = false;
+    sim.characters.forEach((c, i) => {
+      const view = this.characters.get(c.id)!;
+      const at = standing[i]!;
+      const floor = (c.prevHeight + (c.height - c.prevHeight) * fraction) * LEVEL_HEIGHT;
+      const on = c.pose.on !== null;
+
+      // Who is drawn how: solid on the floor on screen (and, during a peek, on
+      // the one below); everyone else as a ghost.
+      const side = c.level === this.level ? 0 : c.level > this.level ? 1 : -1;
+      const under = peeking && c.level === this.level - 1;
+      const ghost = side !== 0 && !under;
+      // During a peek the floor on screen is glass: no shadows fall through it.
+      const shadow = !(peeking && side === 0);
+      if (ghost !== view.ghost || shadow !== view.shadow) {
+        view.ghost = ghost;
+        view.shadow = shadow;
+        dressCharacter(view.model, ghost ? view.ghostMaterial : null, shadow);
+      }
+      view.side = side;
+
+      // A ghost stands on the floor on screen, straight above or below where the
+      // person really is. On stairs that touch that floor it stays on the steps.
+      const onStairsHere = c.activity === 'on-stairs' && Math.abs(c.height - this.level) <= 1;
+      const shift = ghost && !onStairsHere ? shownFloor - c.level * LEVEL_HEIGHT : 0;
+      view.shift += (shift - view.shift) * Math.min(1, dtSeconds * 8);
+      if (Math.abs(shift - view.shift) < 0.005) view.shift = shift;
+
+      const free = 1 - view.on;
+      const px = at.x + view.nudgeX * free;
+      const pz = at.y + view.nudgeZ * free;
+      const ground = floor + view.shift;
+      const py = ground + view.spot.lift * view.on;
+      view.x = px;
+      view.y = py;
+      view.z = pz;
       view.model.group.position.set(px, py, pz);
       // The extra turn (lying along a sofa) only holds while on the furniture.
       const turn = on ? view.spot.turn : 0;
       view.model.group.rotation.y = turnTowards(view.model.group.rotation.y, c.heading + turn, dtSeconds * 12);
-      view.marker.position.set(x, this.level * LEVEL_HEIGHT, y);
-      poseCharacter(view.model, st, this.seconds);
+      poseCharacter(view.model, view.stance, this.seconds);
 
       if (c.id === this.selected) {
         this.selectRing.visible = true;
-        this.selectRing.position.set(px, (here ? floor : this.level * LEVEL_HEIGHT) + 0.05, pz);
+        this.selectRing.position.set(px, ground + 0.05, pz);
+        // Only the picked person's route is drawn: four at once would be a tangle.
         if (c.route.length > 0) routeOwner = c;
-      } else if (this.selected === null && c.route.length > 0 && !routeOwner) {
-        routeOwner = c;
       }
-    }
+    });
 
     this.drawRoute(routeOwner, fraction);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Stepping aside (docs/implementation.md step 3). The simulation lets people
+   * share a tile; here the drawn figures are moved a little so that a queue
+   * stands in a line, a hug happens at arm's length, and nobody stands inside
+   * anybody else. Each figure's shift is eased, so nobody jumps.
+   */
+  private makeRoom(sim: Sim, dtSeconds: number): void {
+    const standing = this.standing;
+    sim.characters.forEach((c, i) => {
+      const at = standing[i]!;
+      const task = c.task;
+      if (!task || at.fixed) return;
+      if (task.phase === 'waiting' && !task.barging && task.object !== null) {
+        // Everyone waiting for the bathroom is on the same tile: fan them out in the order they came.
+        const room = sim.world.roomOf(sim.world.objects[task.object]!);
+        const place = room ? room.queue.indexOf(c.id) : -1;
+        const line = room && place > 0 ? this.queueLineOf(room.index, sim) : null;
+        if (line) {
+          const arrived = Math.max(0, Math.min(1, 1.6 - Math.hypot(at.x - line.x, at.y - line.y)));
+          const offset = queueOffset(line, place);
+          at.wantX += offset.x * arrived;
+          at.wantZ += offset.y * arrived;
+        }
+      } else if (task.phase === 'doing' && task.person !== null && (task.action === 'hug' || task.action === 'comfort')) {
+        // The simulation stops them a tile or so apart. A hug needs to be closer.
+        const other = this.characters.get(task.person);
+        if (other && sim.characters[task.person]!.level === c.level) {
+          const dx = other.x - at.x;
+          const dz = other.z - at.y;
+          const distance = Math.hypot(dx, dz);
+          if (distance > ARMS_LENGTH) {
+            at.wantX += (dx * (distance - ARMS_LENGTH)) / distance;
+            at.wantZ += (dz * (distance - ARMS_LENGTH)) / distance;
+          }
+        }
+      }
+    });
+
+    // Nobody inside anybody else, floor by floor.
+    for (const level of this.world.levels) {
+      const group: number[] = [];
+      const people: Standing[] = [];
+      standing.forEach((at, i) => {
+        if (at.level !== level) return;
+        group.push(i);
+        people.push({ x: at.x + at.wantX, y: at.y + at.wantZ, fixed: at.fixed === true });
+      });
+      if (group.length < 2) continue;
+      stepAside(people).forEach((move, k) => {
+        const at = standing[group[k]!]!;
+        at.wantX += move.x;
+        at.wantZ += move.y;
+      });
+    }
+
+    const ease = Math.min(1, dtSeconds * 8);
+    sim.characters.forEach((c, i) => {
+      const view = this.characters.get(c.id)!;
+      const at = standing[i]!;
+      view.nudgeX += (at.wantX - view.nudgeX) * ease;
+      view.nudgeZ += (at.wantZ - view.nudgeZ) * ease;
+    });
+  }
+
+  private queueLineOf(roomIndex: number, sim: Sim): QueueLine | null {
+    let line = this.queueLines.get(roomIndex);
+    if (line === undefined) {
+      line = queueLine(sim.world, sim.world.rooms[roomIndex]!);
+      this.queueLines.set(roomIndex, line);
+    }
+    return line;
+  }
+
+  /**
+   * Follow (docs/design.md section 2): keeps the picked person's floor on
+   * screen, and moves the camera only when they walk out of the middle of it.
+   */
+  private followPicked(sim: Sim): void {
+    const c = this.selected === null ? undefined : sim.characters[this.selected];
+    if (this.selected !== this.lastSelected) {
+      this.lastSelected = this.selected;
+      this.followedLevel = c ? c.level : null;
+      this.handHeld = false;
+      this.chasing = false;
+    }
+    const view = c ? this.characters.get(c.id) : undefined;
+    if (!c || !view || !this.follow) {
+      this.chasing = false;
+      this.followedLevel = c ? c.level : null;
+      return;
+    }
+    // Only when they change floor: the player may still look at another floor meanwhile.
+    if (c.level !== this.followedLevel) {
+      this.followedLevel = c.level;
+      this.setLevel(c.level);
+    }
+    if (c.level !== this.level) {
+      this.chasing = false;
+      return;
+    }
+
+    if (this.inSight(view.x, view.y, view.z)) this.handHeld = false;
+    else if (!this.handHeld) this.chasing = true;
+    if (this.chasing) {
+      this.goal = { x: view.x, z: view.z };
+      // Close enough: let the camera glide to a stop here, and leave it be.
+      if (Math.hypot(view.x - this.target.x, view.z - this.target.z) < 1.2) this.chasing = false;
+    }
+  }
+
+  /** Whether a point of the world is on screen and clear of the panels round the edge. */
+  private inSight(x: number, height: number, z: number): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    const p = this.toScreen(x, height + 0.8, z);
+    const left = Math.min(FOLLOW_BORDER.left, rect.width * 0.15);
+    const right = Math.min(FOLLOW_BORDER.right, rect.width * 0.3);
+    const top = Math.min(FOLLOW_BORDER.top, rect.height * 0.2);
+    const bottom = Math.min(FOLLOW_BORDER.bottom, rect.height * 0.2);
+    return p.x > rect.left + left && p.x < rect.right - right && p.y > rect.top + top && p.y < rect.bottom - bottom;
+  }
+
+  /** Fades the floor on screen out or back in, over a moment. */
+  private updatePeek(dt: number): void {
+    const wanted = this.peek && this.canPeek ? 1 : 0;
+    if (this.peekAmount === wanted) return;
+    const step = dt / PEEK_SECONDS;
+    this.peekAmount = wanted > this.peekAmount ? Math.min(1, this.peekAmount + step) : Math.max(0, this.peekAmount - step);
+    this.house.peek(this.peekAmount);
   }
 
   private updateCamera(dt: number): void {
     const wanted = Math.PI / 4 + (this.corner * Math.PI) / 2;
     this.azimuth = turnTowards(this.azimuth, wanted, dt * 5);
     this.target.y += (this.targetY - this.target.y) * Math.min(1, dt * 10);
+    if (this.goal) {
+      const amount = Math.min(1, dt * 3.5);
+      this.target.x += (this.goal.x - this.target.x) * amount;
+      this.target.z += (this.goal.z - this.target.z) * amount;
+      if (!this.chasing && Math.hypot(this.goal.x - this.target.x, this.goal.z - this.target.z) < 0.02) this.goal = null;
+    }
 
     const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
     const half = this.zoom / 2;
@@ -388,6 +676,8 @@ export class GameView {
     );
     this.camera.lookAt(this.target);
     this.camera.updateProjectionMatrix();
+    // So that bubbles are placed by this frame's camera, not the last one's.
+    this.camera.updateMatrixWorld();
   }
 
   private drawRoute(c: Character | null, fraction: number): void {
@@ -432,26 +722,40 @@ function turnTowards(current: number, wanted: number, amount: number): number {
   return current + diff * Math.min(1, amount);
 }
 
-/** Where a character rests on a piece of furniture: the nearest seat, or along the bed. */
+/**
+ * Where a character rests on a piece of furniture: their own place on a shared
+ * one (a side of the double bed, a seat on the sofa), else the nearest seat.
+ */
 function restingSpot(c: Character, object: WorldObject): { x: number; lift: number; z: number; turn: number } {
   const seat = SEATS[object.type.id];
   const lift = seat?.lift ?? 0.45;
   const cx = object.x + object.w / 2;
   const cz = object.y + object.h / 2;
-  // The nearest place on the object to where they stood.
-  let dx = Math.min(object.x + object.w - 0.5, Math.max(object.x + 0.5, c.x)) - cx;
-  let dz = Math.min(object.y + object.h - 0.5, Math.max(object.y + 0.5, c.y)) - cz;
   const facing = FACING_ANGLE[object.facing];
-  let turn = 0;
-  if (c.pose.kind === 'lie') {
-    // Lie along the long side, in the middle of it.
-    if (object.type.w > object.type.h) turn = seat?.lieTurn ?? Math.PI / 2;
-    const ax = Math.sin(facing + turn);
-    const az = Math.cos(facing + turn);
-    const along = dx * ax + dz * az;
-    dx -= along * ax;
-    dz -= along * az;
-  }
   const forward = seat?.forward ?? 0;
+  const lying = c.pose.kind === 'lie';
+  // Lying along the long side (a nap on the sofa) takes the whole of it.
+  const turn = lying && object.type.w > object.type.h ? (seat?.lieTurn ?? Math.PI / 2) : 0;
+  const capacity = object.type.capacity ?? 1;
+  let dx: number;
+  let dz: number;
+  if (capacity > 1 && c.task && turn === 0) {
+    // Side by side across the width, each in the place the simulation gave them.
+    const across = slotOffset(c.task.slot, capacity, object.type.w);
+    dx = Math.cos(facing) * across;
+    dz = -Math.sin(facing) * across;
+  } else {
+    // The nearest place on the object to where they stood.
+    dx = Math.min(object.x + object.w - 0.5, Math.max(object.x + 0.5, c.x)) - cx;
+    dz = Math.min(object.y + object.h - 0.5, Math.max(object.y + 0.5, c.y)) - cz;
+    if (lying) {
+      // Lie in the middle of the long side.
+      const ax = Math.sin(facing + turn);
+      const az = Math.cos(facing + turn);
+      const along = dx * ax + dz * az;
+      dx -= along * ax;
+      dz -= along * az;
+    }
+  }
   return { x: cx + dx + Math.sin(facing) * forward, lift, z: cz + dz + Math.cos(facing) * forward, turn };
 }
