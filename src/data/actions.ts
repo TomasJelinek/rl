@@ -11,12 +11,13 @@ const DISHES = [{ type: 'sink', amount: 22 }];
 export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   // --- Kitchen -------------------------------------------------------------
   fridge: [
-    { id: 'snack', label: 'Have a snack', doing: 'having a snack', icon: '🍴', minutes: 4, effects: { hunger: 24, bowel: -5 }, food: 'snack', group: 'meal' },
+    { id: 'snack', label: 'Have a snack', doing: 'having a snack', icon: '🍴', minutes: 4, effects: { hunger: 24, bowel: -5 }, food: 'snack', group: 'meal', takes: { from: 'fridge', amount: 1 } },
     { id: 'juice', label: 'Drink some juice', doing: 'drinking juice', icon: '🥤', minutes: 3, effects: { thirst: 45, bladder: -12 }, alone: { doing: 'drinking straight from the carton', icon: '🧃' } },
   ],
   stove: [
     {
       id: 'cook',
+      takes: { from: 'fridge', amount: 2 },
       stages: ['adult', 'teen'],
       hobby: 'cooking', mishap: 'burn',
       label: 'Cook a meal',
@@ -31,6 +32,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   oven: [
     {
       id: 'bake',
+      takes: { from: 'fridge', amount: 2 },
       stages: ['adult', 'teen'],
       hobby: 'cooking', mishap: 'burn',
       label: 'Bake a cake',
@@ -85,6 +87,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   counter: [
     {
       id: 'sandwich',
+      takes: { from: 'fridge', amount: 1 },
       food: 'sandwich', group: 'meal', alone: { doing: 'dancing in the kitchen with a sandwich', icon: '💃' },
       label: 'Make a sandwich',
       doing: 'eating a sandwich',
@@ -344,6 +347,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   grill: [
     {
       id: 'grill',
+      takes: { from: 'fridge', amount: 1 },
       stages: ['adult', 'teen'],
       hobby: 'cooking', food: 'sausage', mishap: 'burn', group: 'meal',
       label: 'Grill sausages',

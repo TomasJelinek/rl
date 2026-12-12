@@ -7,7 +7,7 @@ import type { ObjectTypeDef } from '../sim/world/types.ts';
  */
 export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   // Kitchen
-  { id: 'fridge', name: 'Fridge', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
+  { id: 'fridge', name: 'Fridge', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, stock: 32 },
   { id: 'stove', name: 'Stove', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   { id: 'oven', name: 'Oven', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   { id: 'microwave', name: 'Microwave', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },

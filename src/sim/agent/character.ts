@@ -1,3 +1,5 @@
+import type { Belief } from '../mind/beliefs.ts';
+import type { Recall } from '../mind/memory.ts';
 import type { PathStep } from '../path/astar.ts';
 import type { TilePos } from '../world/types.ts';
 import type { PoseKind, Stage } from './actions.ts';
@@ -86,6 +88,52 @@ export interface Meltdown {
   acts: number;
 }
 
+/** Something a character dreads (docs/design.md section 4.6). Every condition given must hold. */
+export interface FearDef {
+  id: string;
+  /** After "afraid of": "the cellar at night". */
+  label: string;
+  /** Being in this room. */
+  room?: string;
+  /** Only after dark. */
+  night?: boolean;
+  /** Only while the room is filthy. */
+  filthy?: boolean;
+  /** Doing this action. */
+  action?: string;
+  /** Only with someone else in the room. */
+  watched?: boolean;
+}
+export interface Fear extends FearDef {
+  /** How often it has been faced. Often enough, and it fades. */
+  faced: number;
+}
+
+/** Something a hobby can make a character want (section 4.6). */
+export interface WishDef {
+  hobby: string;
+  /** After "wants to": "beat the final boss". */
+  label: string;
+  /** Hours at the hobby until it comes true. */
+  hours: number;
+  /** A wish for life: it never lapses. */
+  lasting?: boolean;
+}
+
+/** A want the character holds right now. Up to three at a time. */
+export interface Desire {
+  kind: 'hobby' | 'even' | 'make-up';
+  label: string;
+  hobby?: string;
+  /** Who it is about. */
+  person?: number;
+  /** How much it takes, and how much is done. */
+  need: number;
+  done: number;
+  /** The tick at which it lapses, or null for a lasting one. */
+  until: number | null;
+}
+
 /** A person as written in a family file. */
 export interface PersonDef {
   name: string;
@@ -110,6 +158,9 @@ export interface PersonDef {
   skills: { cooking: number; handiness: number };
   /** What the others are to them, by name: for Tom, `{ Hana: 'parent' }`. */
   family?: Record<string, Role>;
+  fears?: FearDef[];
+  /** What their hobbies can set them wanting. */
+  wishes?: WishDef[];
   /** Needs at the start of the game. */
   needs: Needs;
 }
@@ -147,6 +198,8 @@ export interface Task {
   totalTicks: number;
   /** Ordered by the player. Orders are not dropped for a critical need. */
   commanded: boolean;
+  /** The order led into a fear and has already cost double for it (section 4.6). */
+  dreaded?: boolean;
   /** Repeating the same fun gives less each time (section 5, variety). */
   funFactor: number;
   /** Washing in a dirty shower helps less. */
@@ -248,6 +301,16 @@ export interface Character {
   /** A passing reaction shown over their head: a hug received, a sneeze. */
   react: { icon: string; until: number } | null;
 
+  // --- What they know, remember, want and dread (sections 4.6, 4.10 and 7)
+  /** The private facts they hold to be true. They can be stale, and wrong. */
+  beliefs: Belief[];
+  recall: Recall;
+  /** When they last saw each of the others, by character id. */
+  lastSeen: Record<number, number>;
+  fears: Fear[];
+  wishes: WishDef[];
+  desires: Desire[];
+
   // --- What they are doing
   task: Task | null;
   pose: Pose;
@@ -322,6 +385,12 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     lastFood: null,
     relations: {},
     react: null,
+    beliefs: [],
+    recall: { memories: [], routine: {} },
+    lastSeen: {},
+    fears: (def.fears ?? []).map((fear) => ({ ...fear, faced: 0 })),
+    wishes: (def.wishes ?? []).map((wish) => ({ ...wish })),
+    desires: [],
     task: null,
     pose: { kind: 'stand', on: null, asleep: false },
     idleUntil: 0,

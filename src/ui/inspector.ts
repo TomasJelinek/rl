@@ -3,9 +3,11 @@ import { describe } from '../sim/agent/life.ts';
 import { CRITICAL, NEEDS, NEED_INFO, type Need } from '../sim/agent/needs.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
-import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine } from './words.ts';
+import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine, attitudeWord, beliefLines, desireLines, fearLines, memoryLines, reasoningLine } from './words.ts';
 
 /** How many of the options a character weighed are shown. */
+/** How often the Mind part is read again, in real milliseconds. */
+const MIND_REFRESH = 400;
 const SHOWN_OPTIONS = 3;
 
 /** A word for a mood between -100 and +100. */
@@ -82,6 +84,10 @@ export class Inspector {
   private readonly family = el('div', 'family');
   private readonly relations = new Map<number, RelationRow>();
   private readonly options = el('div', 'options');
+  private readonly mind = el('div', 'mind');
+  private readonly roles = new Map<number, { span: HTMLElement; role: string }>();
+  private lastMind = '';
+  private mindAt = -Infinity;
   private shownFor = -1;
   private lastStates = '';
   private lastReasons = '';
@@ -135,6 +141,7 @@ export class Inspector {
       section('Needs', needs),
       section('Mood', feelings),
       section('Family', this.family),
+      section('Mind', this.mind),
       section('Weighed just now', this.options),
     );
     this.box.hidden = true;
@@ -222,6 +229,33 @@ export class Inspector {
       setText(row.value, signed(affinity));
     }
 
+    // The mind changes slowly, and reading it costs a little: a few times a second is plenty.
+    const now = performance.now();
+    if (now - this.mindAt >= MIND_REFRESH) {
+      this.mindAt = now;
+      for (const [id, role] of this.roles) setText(role.span, `${role.role} · ${attitudeWord(this.sim, c, this.sim.characters[id]!)}`);
+      const parts: [string, string[]][] = [
+        ['Wants', desireLines(c)],
+        ['Dreads', fearLines(c)],
+        ['Believes', beliefLines(this.sim, c)],
+        ['Remembers', memoryLines(this.sim, c)],
+      ];
+      const thinking = reasoningLine(this.sim, c);
+      if (thinking) parts.push(['Thinking', [thinking]]);
+      const mindKey = parts.map(([label, lines]) => `${label}:${lines.join(';')}`).join('|');
+      if (mindKey !== this.lastMind) {
+        this.lastMind = mindKey;
+        const rows: HTMLElement[] = [];
+        for (const [label, lines] of parts) {
+          if (lines.length === 0) continue;
+          rows.push(el('div', 'mind-label', label));
+          for (const line of lines) rows.push(el('div', 'mind-line', line));
+        }
+        if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
+        this.mind.replaceChildren(...rows);
+      }
+    }
+
     const shown = c.options.slice(0, SHOWN_OPTIONS);
     const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.person}:${task?.action}`;
     if (optionsKey !== this.lastOptions) {
@@ -243,6 +277,8 @@ export class Inspector {
   /** One row for each of the others: name in their colour, what they are to this person, and how well liked. */
   private buildFamily(c: Character): void {
     this.relations.clear();
+    this.roles.clear();
+    this.mindAt = -Infinity;
     const rows: HTMLElement[] = [];
     for (const other of this.sim.characters) {
       const relation = c.relations[other.id];
@@ -254,7 +290,9 @@ export class Inspector {
       const fill = el('div', 'fill');
       const value = el('div', 'need-value');
       bar.append(fill);
-      row.append(el('span', 'relation-name', other.name), el('span', 'relation-role', relation.role), bar, value);
+      const role = el('span', 'relation-role', relation.role);
+      this.roles.set(other.id, { span: role, role: relation.role });
+      row.append(el('span', 'relation-name', other.name), role, bar, value);
       row.addEventListener('click', () => this.onPick(other.id));
       this.relations.set(other.id, { fill, value });
       rows.push(row);

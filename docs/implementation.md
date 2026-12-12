@@ -4,11 +4,15 @@ How to build the game described in [design.md](design.md). Section numbers below
 
 ## Progress and running it
 
-Steps 0 to 3 are built. Step 4 is next.
+Steps 0 to 4 are built. Step 5 is next.
 
 What can be seen and done so far: the four Novaks live in the house and look after themselves, each in their own way. They share and queue for things, lock the bathroom, get on each other's nerves, fall ill, have mishaps, and melt down when it all gets too much. Click a person (or press 1 to 4) to open the Inspector: needs, mood and its reasons, Stress and Shame, how they stand with the family, what they are doing and why, the options they just weighed. Right-click an object to give the picked person an order or to meddle with the object; right-click another person for a chat, a hug, a row, a prank or comfort; right-click the floor to send them there. C opens the Chronicle, F follows the picked person from floor to floor, and holding X peeks at the floor below. The night runs fast while everyone sleeps.
 
+Since step 4 they have minds. They go by what they believe, not by how things are: something that broke unseen is walked to and found broken, and the news travels when people chat. The fridge holds a day's food and is filled every morning; whoever finds it empty remembers it and eats something else. They remember what was done to them, give the culprit the cold shoulder days later, say sorry, get even or forgive with time. Each has things they want and things they dread. The Inspector's Mind part shows all of it, and the right-click menu on a fridge or anything breakable can tell the picked person something about it, true or not, or empty the fridge behind their backs.
+
 Changes from the plan: the low-resolution pixel pass was tried in step 0 and dropped. The game is drawn smooth, with textures painted in code and soft shadows. Houses stay at three levels at most (cellar, ground floor, one floor above); people on other floors show as faint ghosts with a name tag, so no floor has to be hidden to find someone.
+
+Notes from step 4: until there are words (step 5), an apology is a wordless "say sorry" between two people, and a chat silently passes on what each has seen of the house. Only first-hand news is passed on; hearsay that travels and drifts comes with gossip in step 6. The Voice's word is believed at a fixed 70 until Trust in the Voice exists (step 7). Ema's fear (her school report) waits for school in step 9.
 
 Notes from step 3: in seven unattended days every week has a bathroom queue, mishaps, sickness, rows and pranks; a meltdown happens in most weeks, not all (the tests assert at least two weeks out of four). Seeing someone goes through furniture and open doors but not through walls and shut doors; walking lines are a different check.
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { see } from '../src/sim/mind/mind.ts';
 import { ADVERTS } from '../src/data/actions.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { ActionCatalog, DIRTY, type ActionDef } from '../src/sim/agent/actions.ts';
@@ -507,6 +508,7 @@ describe('object states', () => {
     const tv = find(sim, 'tv');
     // Kicking the TV breaks it one time in four.
     for (let i = 0; i < 60 && !tv.broken; i++) {
+      c.stress = 0;
       sim.enqueue({ type: 'do', character: 0, object: tv.index, action: 'kick' });
       runUntilDoing(sim, 'kick');
       runUntilFree(sim);
@@ -525,20 +527,23 @@ describe('object states', () => {
     expect(c.task).toBeNull();
   });
 
-  it('are repaired unprompted, and never used while broken', () => {
+  it('are repaired unprompted, and never used once known to be broken', () => {
     const sim = livingSim();
     const c = sim.characters[0]!;
     c.needs = fullNeeds();
     sim.tick = 6 * HOUR;
     const fridge = find(sim, 'fridge');
     fridge.broken = true;
+    // He has not seen it yet, and takes it to work like everything else.
+    expect(weigh(sim, c).some((o) => o.object === fridge.index && o.action === 'repair')).toBe(false);
+    see(sim, c, fridge);
     const options = weigh(sim, c).filter((o) => o.object === fridge.index);
     expect(options.map((o) => o.action)).toEqual(['repair']);
     sim.run(2);
     expect(c.task).toMatchObject({ object: fridge.index, action: 'repair', why: 'it is broken' });
   });
 
-  it('are given up when they break on the way there', () => {
+  it('are given up when they turn out to be broken', () => {
     const sim = novakSim();
     const c = sim.characters[0]!;
     const tv = find(sim, 'tv');
@@ -546,8 +551,13 @@ describe('object states', () => {
     sim.run(20);
     expect(c.task?.phase).toBe('going');
     tv.broken = true;
+    // He cannot know from upstairs: he walks on, and finds out when he gets there.
     sim.run(2);
+    expect(c.task?.phase).toBe('going');
+    for (let i = 0; i < HOUR && c.task; i++) sim.step();
     expect(c.task).toBeNull();
+    expect(sim.events.some((e) => e.kind === 'found' && e.text === 'Viktor found the TV broken.')).toBe(true);
+    expect(c.moodlets.some((m) => m.id === 'let-down')).toBe(true);
     expect(tv.users).toEqual([]);
     // Not left frozen in mid-stride.
     sim.run(5);

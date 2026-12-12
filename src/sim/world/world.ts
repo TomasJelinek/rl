@@ -140,6 +140,19 @@ export class World {
     return this.roomAtTile(object.level, object.x, object.y);
   }
 
+  /** The objects that stand in a room. */
+  objectsIn(room: Room): readonly WorldObject[] {
+    if (!this.byRoom) {
+      this.byRoom = this.rooms.map(() => []);
+      for (const object of this.objects) {
+        const r = this.roomOf(object);
+        if (r) this.byRoom[r.index]!.push(object);
+      }
+    }
+    return this.byRoom[room.index]!;
+  }
+  private byRoom: WorldObject[][] | null = null;
+
   roomById(id: string): Room | null {
     return this.rooms.find((r) => r.id === id) ?? null;
   }
@@ -513,6 +526,7 @@ export class World {
         users: [],
         dirt: 0,
         broken: false,
+        stock: type!.stock ?? 0,
       };
       const li = this.li(data.level);
       this.forRect(obj, what, (x, y) => {

@@ -4,7 +4,8 @@ import { distanceMap } from '../path/astar.ts';
 import type { Sim } from '../sim.ts';
 import type { Room, TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, type ActionCatalog, type ActionDef } from './actions.ts';
+import { FEAR_FACTOR, fearOf, foodSource, thinksBroken, thinksEmpty, wishFor } from '../mind/mind.ts';
+import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, SOCIAL_ACTIONS, SORRY, type ActionCatalog, type ActionDef } from './actions.ts';
 import { bedHours, energyState, hasQuirk, tileOf, type Character, type Option } from './character.ts';
 import { companyFactor } from './company.ts';
 import { NEEDS, NEED_INFO, urgency, type Need } from './needs.ts';
@@ -196,7 +197,8 @@ function nearest(world: World, dist: Float64Array, tiles: readonly TilePos[]): n
 export function appeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
   const { world, catalog, tick } = sim;
   if (action === REPAIR) {
-    if (!object.broken || c.stage === 'child') return null;
+    // What they hold to be broken they set out to mend, and find out there if someone got to it first.
+    if (!(object.broken || thinksBroken(c, object, tick)) || c.stage === 'child') return null;
     const skill = Math.min(1.3, Math.max(0.25, c.skills.handiness / 7));
     // A house with no working toilet is an emergency: the last one cannot wait.
     const isToilet = catalog.own(object.type.id).some((a) => (a.effects.bladder ?? 0) > 0);
@@ -278,6 +280,13 @@ export function appeal(sim: Sim, c: Character, object: WorldObject, action: Acti
 
   score *= companyFactor(sim, c, object, action);
   if (c.shame >= 30 && othersIn(sim, c, object) > 0) score *= 0.6;
+  // What they have set their heart on pulls; what they dread pushes away (section 4.6).
+  const wish = wishFor(c, action);
+  if (wish) {
+    score += 3;
+    why = `wants to ${wish.label}`;
+  }
+  if (fearOf(sim, c, object, action)) score *= FEAR_FACTOR;
   return { score, why };
 }
 
@@ -346,7 +355,9 @@ export function weigh(sim: Sim, c: Character): Option[] {
     }
     if (d === Infinity) continue;
 
-    if (object.broken) {
+    // They go by what they believe, not by how things are (section 7). What they
+    // hold to be broken can only be mended; what broke unseen they will find out.
+    if (thinksBroken(c, object, tick)) {
       const mend = appeal(sim, c, object, REPAIR);
       if (mend) add(object, REPAIR, mend.score, mend.why, d, waitScore, waitMinutes);
       continue;
@@ -356,6 +367,11 @@ export function weigh(sim: Sim, c: Character): Option[] {
 
     for (const action of catalog.own(object.type.id)) {
       if (!taken && !isFree(object, c.id, placesNeeded(object, action))) continue;
+      if (action.takes) {
+        // No use cooking if they believe there is nothing to cook with.
+        const source = foodSource(sim, object, action);
+        if (!source || thinksEmpty(c, source, tick)) continue;
+      }
       const wanted = appeal(sim, c, object, action);
       if (wanted) add(object, action, wanted.score, wanted.why, d, waitScore, waitMinutes);
     }
@@ -369,7 +385,7 @@ export function weigh(sim: Sim, c: Character): Option[] {
     if (d === Infinity) continue;
     if (world.roomAtTile(where.level, where.x, where.y)?.bathroom) continue;
     const walk = Math.max(0, d - 1) * WALK_COST;
-    for (const action of [CHAT, HUG, ROW, PRANK, COMFORT]) {
+    for (const action of SOCIAL_ACTIONS) {
       const wanted = socialAppeal(sim, c, other, action);
       if (!wanted) continue;
       options.push({
@@ -414,10 +430,11 @@ export function socialAppeal(sim: Sim, c: Character, other: Character, action: A
     if (c.stage === 'teen' || other.stage === 'teen') total *= 0.3;
     return { score: total, why: 'fond of ' + other.name };
   }
+  const even = c.desires.some((d) => d.kind === 'even' && d.person === other.id);
   if (action === ROW) {
     // Whoever has just had it out with someone, or has just blown their top, has had enough for now.
     if (c.moodlets.some((m) => m.id === `row-${other.id}` || m.id === 'meltdown')) return null;
-    let score = (c.stress - 20) * 0.3 - Math.max(-40, affinity) * 0.12 - c.personality.kindness * 0.04 - c.personality.calm * 0.04;
+    let score = (even ? 4 : 0) + (c.stress - 20) * 0.3 - Math.max(-40, affinity) * 0.12 - c.personality.kindness * 0.04 - c.personality.calm * 0.04;
     if (hasQuirk(c, 'abrasive')) score += 4;
     if (role === 'sibling' && beside) score += 3;
     if (c.mood < -30) score += 3;
@@ -426,16 +443,26 @@ export function socialAppeal(sim: Sim, c: Character, other: Character, action: A
   }
   if (action === PRANK) {
     const prankster = hasQuirk(c, 'prankster');
-    if (!prankster && !(c.personality.playfulness >= 70 && c.stress >= 75)) return null;
+    if (!prankster && !even && !(c.personality.playfulness >= 70 && c.stress >= 75)) return null;
     if (other.meltdown || other.sick) return null;
     const { score } = needScore(c, action, stale);
+    // Getting even is a wish of its own (section 4.6).
+    if (even) return { score: score * 0.8 + 6 * stale, why: `getting even with ${other.name}` };
     return { score: score * 0.8 + (prankster ? 2 : 0) * stale, why: 'cannot resist' };
+  }
+  if (action === SORRY) {
+    // Only once they have felt the cold shoulder, or want to make it up by themselves.
+    const snubbed = c.moodlets.some((m) => m.id === `snub-${other.id}`);
+    const wish = c.desires.some((d) => d.kind === 'make-up' && d.person === other.id);
+    if ((!snubbed && !wish) || other.meltdown) return null;
+    const score = (snubbed ? 3 : 0) + (wish ? 6 : 0) + c.personality.kindness * 0.07 - (hasQuirk(c, 'abrasive') ? 3 : 0);
+    return score > 0 ? { score: score * stale, why: `wants to make it up with ${other.name}` } : null;
   }
   if (action === COMFORT) {
     if (c.personality.kindness < 60) return null;
     const needsIt = other.sick !== null || other.stress >= 65 || other.meltdown?.style === 'cry';
     if (!needsIt) return null;
-    return { score: (9 + c.personality.kindness * 0.05 + affinity * 0.03) * stale, why: `${other.name} is having a hard time` };
+    return { score: (9 + c.personality.kindness * 0.05 + affinity * 0.03) * stale * stale, why: `${other.name} is having a hard time` };
   }
   return null;
 }

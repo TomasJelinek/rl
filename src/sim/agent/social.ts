@@ -1,8 +1,9 @@
 import { TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
+import { experience, settleWith, shareNews, wronged } from '../mind/mind.ts';
 import type { Sim } from '../sim.ts';
 import { ALL_DIRS, DIR_VECTORS, type TilePos } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { CHAT, COMFORT, HUG, PRANK, ROW, type ActionDef } from './actions.ts';
+import { SORRY, CHAT, COMFORT, HUG, PRANK, ROW, type ActionDef } from './actions.ts';
 import { hasQuirk, tileOf, type Character, type Task } from './character.ts';
 import { staleness } from './decide.ts';
 import { NATURAL_AFFINITY, addShame, addStress, react, relieve, witnesses } from './feelings.ts';
@@ -139,6 +140,9 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
     bond(c, other, 1);
     relieve(c, 3);
     relieve(other, 3);
+    // Talking passes on what each knows of the house (section 7). The words come with speech.
+    shareNews(sim, c, other);
+    for (const [who, whom] of [[c, other], [other, c]] as const) experience(sim, who, 'chat', c.id, whom.id, 3, '');
     sim.record('chat', c, `${a} had a chat with ${b}.`, { person: other.id });
   } else if (action === HUG) {
     bond(c, other, 2);
@@ -150,8 +154,13 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
     // A hug that mends something or holds someone up is worth telling of; the everyday ones are not.
     const relation = other.relations[c.id];
     const mends = relation !== undefined && relation.affinity < NATURAL_AFFINITY[relation.role];
-    const needed = mends || other.mood < -20 || other.stress > 50 || other.sick !== null;
-    sim.record(needed ? 'hug' : 'cuddle', c, `${a} gave ${b} a hug.`, { person: other.id });
+    // A hug from the one who wronged them settles it.
+    const madeUp = settleWith(sim, other, c, 'made-up');
+    const needed = madeUp || mends || other.mood < -20 || other.stress > 50 || other.sick !== null;
+    const text = `${a} gave ${b} a hug.`;
+    experience(sim, other, 'hug', c.id, other.id, needed ? 24 : 6, text);
+    experience(sim, c, 'hug', c.id, other.id, 6, text);
+    sim.record(needed ? 'hug' : 'cuddle', c, text, { person: other.id });
   } else if (action === ROW) {
     bond(c, other, -7, -9);
     addStress(sim, c, 5);
@@ -160,20 +169,33 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
     addMoodlet(sim, other, { id: `row-${c.id}`, label: `had a row with ${a}`, value: -8, hours: 4 });
     react(sim, other, '💢', 3);
     for (const who of witnesses(sim, c)) if (who !== other) addStress(sim, who, 3);
-    sim.record('row', c, `${a} and ${b} had a row.`, { person: other.id });
+    const text = `${a} and ${b} had a row.`;
+    // Whoever starts a row over a wrong done to them has paid it back, and the other knows they had it coming.
+    const paidBack = settleWith(sim, c, other, 'paid-back');
+    if (paidBack) experience(sim, other, 'row', c.id, other.id, -22, text);
+    else wronged(sim, other, c, 'row', -30, text);
+    experience(sim, c, 'row', c.id, other.id, -22, text);
+    sim.record('row', c, text, { person: other.id });
   } else if (action === PRANK) {
     const laughs = other.personality.playfulness >= 60 && other.stress < 50 && (other.relations[c.id]?.affinity ?? 0) >= 0;
     if (laughs) {
       bond(c, other, 2);
       other.needs.fun = clampNeed(other.needs.fun + 8);
       react(sim, other, '😂', 3);
-      sim.record('prank', c, `${a} played a prank on ${b}, who laughed.`, { person: other.id });
+      const text = `${a} played a prank on ${b}, who laughed.`;
+      settleWith(sim, c, other, 'paid-back');
+      for (const who of [c, other]) experience(sim, who, 'prank', c.id, other.id, 10, text);
+      sim.record('prank', c, text, { person: other.id });
     } else {
       bond(c, other, 0, -5);
       addStress(sim, other, 10);
       addMoodlet(sim, other, { id: 'pranked', label: `was the butt of ${a}'s prank`, value: -4, hours: 2 });
       react(sim, other, '😠', 3);
-      sim.record('prank', c, `${a} played a prank on ${b}, who did not find it funny.`, { person: other.id });
+      const text = `${a} played a prank on ${b}, who did not find it funny.`;
+      const paidBack = settleWith(sim, c, other, 'paid-back');
+      if (paidBack) experience(sim, other, 'prank', c.id, other.id, -22, text);
+      else wronged(sim, other, c, 'prank', -35, text);
+      sim.record('prank', c, text, { person: other.id });
     }
   } else if (action === COMFORT) {
     bond(c, other, 3, 5);
@@ -181,6 +203,17 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
     if (other.meltdown) other.meltdown.until -= 30 * TICKS_PER_GAME_MINUTE;
     addMoodlet(sim, other, { id: 'comforted', label: `was looked after by ${a}`, value: 5, hours: 3 });
     react(sim, other, '🥲', 3);
-    sim.record('comfort', c, `${a} comforted ${b}.`, { person: other.id });
+    const text = `${a} comforted ${b}.`;
+    settleWith(sim, other, c, 'made-up');
+    experience(sim, other, 'comfort', c.id, other.id, other.sick ? 50 : 40, text);
+    experience(sim, c, 'comfort', c.id, other.id, 8, text);
+    sim.record('comfort', c, text, { person: other.id });
+  } else if (action === SORRY) {
+    const accepted = settleWith(sim, other, c, 'apology');
+    bond(c, other, 2, accepted ? 5 : 1);
+    relieve(c, 4);
+    relieve(other, accepted ? 6 : 1);
+    react(sim, other, accepted ? '🙂' : '🤨', 2);
+    sim.record('sorry', c, `${a} said sorry to ${b}.`, { person: other.id });
   }
 }

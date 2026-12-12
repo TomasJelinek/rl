@@ -4,6 +4,7 @@ import { distanceMap, planRoute } from '../path/astar.ts';
 import type { Sim } from '../sim.ts';
 import { sameTile, type Room, type TilePos, type WorldObject } from '../world/types.ts';
 import {
+  FETCH,
   CLEAN,
   COLLAPSE,
   CRY,
@@ -26,6 +27,7 @@ import { bathroomTaken, chainEffects, choose, dirtLimit, funFactor, inBedtime, i
 import { STRESS_AFTER_MELTDOWN, addShame, addStress, meltdownStyle, meltdownTicks, react, updateFeelings, witnesses } from './feelings.ts';
 import { afterEating, afterExertion, fallSick, rollMishap, sickRate, updateHealth } from './health.ts';
 import { CRITICAL, NEEDS, NEED_INFO, RECOVERED, clampNeed, decayPerTick, type Need } from './needs.ts';
+import { experience, faceFear, fearOf, foodSource, letDown, lookInside, progressWish, see, thinksBroken, updateMind } from '../mind/mind.ts';
 import { bond, continueSocial, finishSocial, startSocial } from './social.ts';
 import { QUIET, startWalk, stopWalking } from './walk.ts';
 
@@ -146,6 +148,7 @@ export function updateLife(sim: Sim, c: Character): void {
     if (c.moodlets.some((m) => m.until <= tick)) c.moodlets = c.moodlets.filter((m) => m.until > tick);
     updateFeelings(sim, c);
     updateHealth(sim, c);
+    updateMind(sim, c);
     updateMood(c);
     if (c.task?.alone && c.task.phase === 'doing') {
       const seen = witnesses(sim, c);
@@ -332,7 +335,18 @@ export function startTask(
   why: string,
 ): boolean {
   const world = sim.world;
-  if (object.broken && !worksWhenBroken(action)) return false;
+  // Nobody sets out for what they know to be broken. What broke unseen they find out when they get there (section 7).
+  if (object.broken && !worksWhenBroken(action) && (commanded || thinksBroken(c, object, sim.tick))) return false;
+  if (action.takes && action.takes.from !== object.type.id) {
+    // With nothing to cook, the errand ends at the empty fridge.
+    const source = foodSource(sim, object, action);
+    if (!source) return false;
+    if (source.stock < action.takes.amount) {
+      // Not enough for this, even if the fridge is not quite bare: they will not try again for a while.
+      c.avoid[object.index] = sim.tick + AVOID_TICKS;
+      return startTask(sim, c, source, FETCH, commanded, why);
+    }
+  }
   const room = world.roomOf(object);
   const bathroom = room !== null && room.bathroom ? room : null;
   if (bathroom && bathroomTaken(bathroom, c.id)) return startWaiting(sim, c, object, action, bathroom, commanded, why);
@@ -429,7 +443,8 @@ function continueWaiting(sim: Sim, c: Character, task: Task): void {
   const object = world.objects[task.object!]!;
   const action = actionOf(sim, task);
   const room = world.roomOf(object)!;
-  if (object.broken && !worksWhenBroken(action)) {
+  // What broke behind the door they find out when they get in; what they know is broken is not worth the wait.
+  if (object.broken && !worksWhenBroken(action) && thinksBroken(c, object, sim.tick)) {
     endTask(sim, c, false);
     return;
   }
@@ -482,6 +497,9 @@ function walkedIn(sim: Sim, c: Character, occupant: Character, room: Room): void
   react(sim, occupant, '😳', 3);
   react(sim, c, '🙈', 3);
   bond(occupant, c, -2, 0);
+  const text = `${c.name} walked in on ${occupant.name} in ${the(room.name)}.`;
+  experience(sim, occupant, 'walked-in', c.id, occupant.id, -25, text);
+  experience(sim, c, 'walked-in', c.id, occupant.id, -21, text);
   sim.record('walked-in', c, `${c.name} walked in on ${occupant.name} in ${the(room.name)}.`, { person: occupant.id });
 }
 
@@ -492,7 +510,9 @@ function caught(sim: Sim, c: Character, by: Character): void {
   task.alone = false;
   addShame(c, 15);
   react(sim, c, '😳', 2);
-  sim.record('caught', c, `${by.name} caught ${c.name} ${action.alone!.doing}.`, { person: by.id });
+  const text = `${by.name} caught ${c.name} ${action.alone!.doing}.`;
+  experience(sim, c, 'caught', by.id, c.id, -22, text);
+  sim.record('caught', c, text, { person: by.id });
 }
 
 /** The nearest free seat of the wanted types in the object's room. */
@@ -522,8 +542,10 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
   const object = world.objects[task.object!]!;
   const action = actionOf(sim, task);
 
-  // The object broke, or someone else took it, while on the way.
-  if ((object.broken && !worksWhenBroken(action)) || !object.users.includes(c.id)) {
+  // They saw from the door that it is broken, or someone else took it, while on the way.
+  const noUse = object.broken && !worksWhenBroken(action) && thinksBroken(c, object, sim.tick);
+  if (noUse || !object.users.includes(c.id)) {
+    if (noUse) letDown(sim, c, object);
     endTask(sim, c, false);
     return;
   }
@@ -540,7 +562,31 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
     return;
   }
 
-  // Arrived: start.
+  // Arrived. First, what they find there (section 7).
+  see(sim, c, object);
+  if (object.broken && !worksWhenBroken(action)) {
+    letDown(sim, c, object);
+    endTask(sim, c, false);
+    return;
+  }
+  if (action === REPAIR && !object.broken) {
+    // Came to mend it, and someone already has.
+    endTask(sim, c, false);
+    return;
+  }
+  if (action.takes || action === FETCH) {
+    const source = action === FETCH ? object : foodSource(sim, object, action);
+    if (source === object) lookInside(sim, c, object);
+    const amount = action.takes?.amount ?? 1;
+    if (!source || source.stock < amount) {
+      endTask(sim, c, false);
+      return;
+    }
+    if (action.takes) source.stock -= amount;
+  }
+  const fear = fearOf(sim, c, object, action);
+  if (fear) faceFear(sim, c, fear, task.dreaded === true);
+
   task.phase = 'doing';
   if (action.roam) {
     // Done on the move: the shoe rack is free for the next runner.
@@ -697,6 +743,7 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     // A botched repair gives a shock and mends nothing (section 3).
     if (!rollMishap(sim, c, object, 'shock')) {
       object.broken = false;
+      see(sim, c, object);
       sim.record('repaired', c, `${c.name} repaired ${the(object.type.name)}.`, { object: object.index });
     }
   } else {
@@ -714,6 +761,7 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     const usesTheMachine = action !== LOOK && action !== MESS && action !== SULK && action !== CRY;
     if (object.type.breakable && !object.broken && usesTheMachine && sim.rng.next() < (action.breakChance ?? WEAR_BREAK_CHANCE)) {
       object.broken = true;
+      see(sim, c, object);
       addMoodlet(sim, c, { id: 'broke', label: '', value: -4, hours: 2 }, `${the(object.type.name)} broke`);
       sim.record('broke', c, `${capitalise(the(object.type.name))} broke.`, { object: object.index });
     }
@@ -721,6 +769,7 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     if (action.food) afterEating(sim, c, object, action.food);
     if (action.alcohol) c.drinks++;
     if (action.active) afterExertion(sim, c);
+    if (action.hobby) progressWish(sim, c, action, task.totalTicks / TICKS_PER_GAME_HOUR);
     if (action.group === 'meal') {
       // Meals are better together (section 4.9).
       const table = companions(sim, c, object, 'meal').filter((o) => o.task?.phase === 'doing');

@@ -1,6 +1,13 @@
 import { energyState, type Character, type MeltdownStyle, type Quirk } from '../sim/agent/character.ts';
 import { SICKNESS } from '../sim/agent/health.ts';
 import { MELTDOWN_ICON } from '../sim/agent/life.ts';
+import { NEEDS, type Need } from '../sim/agent/needs.ts';
+import { the } from '../sim/core/text.ts';
+import { ACT_ON, confidenceNow, type Belief } from '../sim/mind/beliefs.ts';
+import { reason } from '../sim/mind/concepts.ts';
+import { feeling } from '../sim/mind/memory.ts';
+import { attitudeTo } from '../sim/mind/mind.ts';
+import type { Sim } from '../sim/sim.ts';
 
 /**
  * Words and small pictures for how someone is. No page code here, so all of it
@@ -103,4 +110,78 @@ export function whoLine(c: Character, hobbies = 3): string {
   if (top.length > 0) parts.push(`Loves ${listed(top)}`);
   if (c.quirks.length > 0) parts.push(c.quirks.map((q) => QUIRK_NAMES[q]).join(', '));
   return parts.join(' · ');
+}
+
+/** Where a belief came from, in a word or two. */
+function sourceWord(sim: Sim, belief: Belief): string {
+  if (belief.source.kind === 'told') return `${sim.characters[belief.source.by]?.name ?? 'someone'} said so`;
+  if (belief.source.kind === 'voice') return 'the Voice said so';
+  if (belief.source.kind === 'dream') return 'dreamt it';
+  return 'saw it';
+}
+
+/**
+ * What a character holds to be true about the house, where it is worth
+ * showing: what they think is broken or empty, and anything they have wrong.
+ */
+export function beliefLines(sim: Sim, c: Character): string[] {
+  const lines: string[] = [];
+  for (const belief of c.beliefs) {
+    if (confidenceNow(belief, sim.tick) < ACT_ON || !belief.subject.startsWith('object:')) continue;
+    const object = sim.world.objects[Number(belief.subject.slice(7))];
+    if (!object) continue;
+    let claim: string;
+    let truth: boolean;
+    if (belief.relation === 'works') {
+      claim = belief.object === 'no' ? 'is broken' : 'works';
+      truth = object.broken === (belief.object === 'no');
+    } else if (belief.relation === 'holds') {
+      claim = belief.object === 'none' ? 'is empty' : 'has food in it';
+      truth = object.stock <= 0 === (belief.object === 'none');
+    } else continue;
+    // What is as everyone expects, and true, is not worth a line.
+    if (truth && (belief.object === 'yes' || belief.object === 'food')) continue;
+    lines.push(`${the(object.type.name)} ${claim} (${sourceWord(sim, belief)})${truth ? '' : ' — mistaken'}`);
+  }
+  return lines;
+}
+
+/** What they want, each with how far along it is. */
+export function desireLines(c: Character): string[] {
+  return c.desires.map((d) => (d.kind === 'hobby' ? `to ${d.label} (${d.done.toFixed(1)} of ${d.need} h)` : `to ${d.label}`));
+}
+
+export function fearLines(c: Character): string[] {
+  return c.fears.map((f) => (f.faced > 0 ? `${f.label} (faced ${f.faced}×)` : f.label));
+}
+
+/**
+ * The memories that weigh most, as sentences; a wrong not yet settled says so.
+ * The same thing happening again is one line with a count.
+ */
+export function memoryLines(sim: Sim, c: Character, count = 3): string[] {
+  const lines = new Map<string, number>();
+  const strongest = c.recall.memories.filter((m) => m.text).sort((a, b) => Math.abs(feeling(b, sim.tick)) - Math.abs(feeling(a, sim.tick)));
+  for (const m of strongest) {
+    const line = `${m.text}${m.open ? ' Not settled.' : m.settled ? ` (${SETTLED_WORDS[m.settled]})` : ''}`;
+    if (!lines.has(line) && lines.size >= count) continue;
+    lines.set(line, (lines.get(line) ?? 0) + 1);
+  }
+  return [...lines].map(([line, times]) => (times > 1 ? `${line} (×${times})` : line));
+}
+const SETTLED_WORDS = { apology: 'said sorry', 'made-up': 'made up', 'paid-back': 'paid back', forgiven: 'forgiven' } as const;
+
+/** How they would go about their most pressing need, as a chain of thoughts (section 7). */
+export function reasoningLine(sim: Sim, c: Character): string | null {
+  let lowest: Need = NEEDS[0]!;
+  for (const need of NEEDS) if (c.needs[need] < c.needs[lowest]) lowest = need;
+  if (c.needs[lowest] >= 45) return null;
+  const thought = reason(sim, c, lowest);
+  return thought.ruledOut.length > 0 ? `${thought.text} (not: ${thought.ruledOut.join(', ')})` : thought.text;
+}
+
+/** How one person feels about another, in a word. */
+export function attitudeWord(sim: Sim, c: Character, other: Character): string {
+  const about = attitudeTo(sim, c, other);
+  return about.grievance ? `${about.word}, sore` : about.word;
 }

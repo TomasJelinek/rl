@@ -145,6 +145,8 @@ export interface ObjectTypeDef {
   breakable?: boolean;
   /** How many people can use it at once: two in a double bed, three on the sofa. Default 1. */
   capacity?: number;
+  /** How many portions of food it holds when full (a fridge). */
+  stock?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -217,6 +219,8 @@ export interface WorldObject {
   /** 0 is spotless, 100 is filthy. */
   dirt: number;
   broken: boolean;
+  /** Portions of food left in it (a fridge). */
+  stock: number;
 }
 
 export type EdgeKind = 'open' | 'wall' | 'fence' | 'door';

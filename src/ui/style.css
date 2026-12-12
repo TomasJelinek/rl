@@ -657,13 +657,16 @@ button:disabled {
 }
 
 .relation-name {
-  width: 52px;
+  width: 44px;
   font-weight: bold;
   color: color-mix(in srgb, var(--who) 55%, #fff);
 }
 
 .relation-role {
-  width: 52px;
+  width: 104px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
 }
 
@@ -883,4 +886,18 @@ button:disabled {
 .chronicle-empty {
   color: var(--muted);
   padding: 6px 0;
+}
+
+/* --- The Mind part of the Inspector. */
+.mind-label {
+  margin-top: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.mind-line {
+  font-size: 12px;
+  line-height: 1.35;
+  padding-left: 8px;
 }

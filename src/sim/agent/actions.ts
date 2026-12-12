@@ -79,6 +79,8 @@ export interface ActionDef {
   active?: boolean;
   /** Done on the move, round the room with this id (jogging round the garden). */
   roam?: string;
+  /** Portions of food it takes out of a store: the object itself, or the nearest of that type. */
+  takes?: { from: string; amount: number };
 }
 
 /** Actions every object offers (docs/design.md section 9.3, generic verbs). */
@@ -176,6 +178,18 @@ export const MESS: ActionDef = {
   hidden: true,
 };
 
+/** Going to a store of food for what an action elsewhere needs, when it turns out there is none. */
+export const FETCH: ActionDef = {
+  id: 'fetch',
+  label: 'Get food from {name}',
+  doing: 'looking for food in {name}',
+  icon: '🧺',
+  minutes: 1,
+  effects: {},
+  autonomous: false,
+  hidden: true,
+};
+
 /** Being sick on the spot. Not tied to any object. */
 export const RETCH: ActionDef = {
   id: 'retch',
@@ -197,7 +211,9 @@ export const HUG: ActionDef = { id: 'hug', label: 'Hug {name}', doing: 'hugging 
 export const ROW: ActionDef = { id: 'row', label: 'Pick a quarrel with {name}', doing: 'having a row with {name}', icon: '💢', minutes: 5, effects: { social: 4, fun: -4 } };
 export const PRANK: ActionDef = { id: 'prank', label: 'Play a prank on {name}', doing: 'playing a prank on {name}', icon: '😈', minutes: 3, effects: { fun: 24 } };
 export const COMFORT: ActionDef = { id: 'comfort', label: 'Comfort {name}', doing: 'comforting {name}', icon: '🫂', minutes: 6, effects: { social: 10 } };
-export const SOCIAL_ACTIONS: readonly ActionDef[] = [CHAT, HUG, ROW, PRANK, COMFORT];
+/** Making up for a wrong. Wordless for now, like the others. */
+export const SORRY: ActionDef = { id: 'sorry', label: 'Say sorry to {name}', doing: 'saying sorry to {name}', icon: '🙇', minutes: 2, effects: { social: 6 } };
+export const SOCIAL_ACTIONS: readonly ActionDef[] = [CHAT, HUG, ROW, PRANK, COMFORT, SORRY];
 export function socialAction(id: string): ActionDef | null {
   return SOCIAL_ACTIONS.find((a) => a.id === id) ?? null;
 }
@@ -210,7 +226,7 @@ export const WEAR_BREAK_CHANCE = 0.007;
 
 /** What can still be done to a broken object. */
 export function worksWhenBroken(action: ActionDef): boolean {
-  return action === REPAIR || action === CLEAN || action === LOOK || action === KICK || action === MESS;
+  return action === REPAIR || action === CLEAN || action === LOOK || action === KICK || action === MESS || action === FETCH;
 }
 
 /** All actions, by object type. Checked when built. */
@@ -234,6 +250,7 @@ export class ActionCatalog {
         if (action.until && !((action.effects[action.until] ?? 0) > 0)) {
           throw new Error(`${what}: "until" needs a positive effect on ${action.until}`);
         }
+        if (action.takes && !this.types.get(action.takes.from)?.stock) throw new Error(`${what}: "${action.takes.from}" holds no food`);
         for (const seat of action.seat ?? []) {
           if (!this.types.has(seat)) throw new Error(`${what}: unknown seat type "${seat}"`);
         }
@@ -297,4 +314,4 @@ export class ActionCatalog {
 }
 
 const NONE: readonly ActionDef[] = [];
-const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, SULK, CRY, MESS].map((a) => [a.id, a]));
+const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, SULK, CRY, MESS, FETCH].map((a) => [a.id, a]));

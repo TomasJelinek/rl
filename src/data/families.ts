@@ -23,6 +23,11 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['leftovers'],
     skills: { cooking: 3, handiness: 7 },
     family: { Hana: 'spouse', Ema: 'child', Tom: 'child' },
+    fears: [{ id: 'dancing', label: 'dancing in front of people', action: 'dance', watched: true }],
+    wishes: [
+      { hobby: 'tinkering', label: 'get the old radio working', hours: 4 },
+      { hobby: 'rocketry', label: 'launch a rocket that works', hours: 30, lasting: true },
+    ],
     // Monday, 06:00: just out of bed.
     needs: { hunger: 45, thirst: 50, bladder: 30, bowel: 55, energy: 94, hygiene: 55, fun: 60, social: 62 },
   },
@@ -44,6 +49,13 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['bin'],
     skills: { cooking: 7, handiness: 3 },
     family: { Viktor: 'spouse', Ema: 'child', Tom: 'child' },
+    fears: [{ id: 'filthy-kitchen', label: 'a filthy kitchen', room: 'kitchen', filthy: true }],
+    wishes: [
+      { hobby: 'jogging', label: 'run a personal best', hours: 2 },
+      { hobby: 'reading', label: 'finish the novel', hours: 3 },
+      { hobby: 'cooking', label: 'cook something special', hours: 2 },
+      { hobby: 'gardening', label: 'get the roses to bloom', hours: 1 },
+    ],
     needs: { hunger: 50, thirst: 45, bladder: 42, bowel: 70, energy: 96, hygiene: 60, fun: 62, social: 55 },
   },
   {
@@ -64,6 +76,11 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['meal'],
     skills: { cooking: 2, handiness: 2 },
     family: { Viktor: 'parent', Hana: 'parent', Tom: 'sibling' },
+    // Her fear, the school report being read, comes with school (step 9).
+    wishes: [
+      { hobby: 'games', label: 'beat the final boss', hours: 5 },
+      { hobby: 'guitar', label: 'learn the new song', hours: 3 },
+    ],
     needs: { hunger: 55, thirst: 55, bladder: 50, bowel: 75, energy: 70, hygiene: 62, fun: 50, social: 60 },
   },
   {
@@ -84,6 +101,13 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['leftovers'],
     skills: { cooking: 0, handiness: 1 },
     family: { Viktor: 'parent', Hana: 'parent', Ema: 'sibling' },
+    // He hunts ghosts down there by day, and will not set foot in it after dark.
+    fears: [{ id: 'cellar-night', label: 'the cellar at night', room: 'cellar', night: true }],
+    wishes: [
+      { hobby: 'trampoline', label: 'land a somersault', hours: 2 },
+      { hobby: 'ghosts', label: 'catch the cellar ghost', hours: 3 },
+      { hobby: 'toys', label: 'build the tallest tower', hours: 2 },
+    ],
     needs: { hunger: 48, thirst: 52, bladder: 38, bowel: 68, energy: 97, hygiene: 50, fun: 45, social: 58 },
   },
 ];

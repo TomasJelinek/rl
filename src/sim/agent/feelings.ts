@@ -9,6 +9,8 @@ const SHAME_FADE_PER_MINUTE = 8 / 60;
 /** Where Stress stands after a meltdown has run its course. */
 export const STRESS_AFTER_MELTDOWN = 40;
 const SIGHT = 8;
+/** How far the family trust each other to begin with, and where lost Trust creeps back to. */
+export const START_TRUST = 70;
 /** Where a relationship stands when nothing has happened lately. */
 export const NATURAL_AFFINITY: Record<Role, number> = { spouse: 60, parent: 50, child: 50, sibling: 20 };
 
@@ -72,6 +74,8 @@ export function updateFeelings(sim: Sim, c: Character): void {
     for (const relation of Object.values(c.relations)) {
       const natural = NATURAL_AFFINITY[relation.role];
       if (relation.affinity < natural) relation.affinity = Math.min(natural, relation.affinity + (hasQuirk(c, 'grudge-holder') ? 0.25 : 0.5));
+      // And so does lost Trust, more slowly: about two points a day.
+      if (relation.trust < START_TRUST) relation.trust = Math.min(START_TRUST, relation.trust + 0.08);
     }
   }
 

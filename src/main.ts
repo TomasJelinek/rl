@@ -113,7 +113,30 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
         run: () => sim.enqueue({ type: 'set-object', object: object.index, dirt: dirty ? 0 : 100 }),
       });
     }
+    if (object.type.stock) {
+      const empty = object.stock <= 0;
+      meddle.items.push({
+        label: empty ? '🧺 Fill it up' : '🕳️ Empty it',
+        run: () => sim.enqueue({ type: 'set-object', object: object.index, stock: empty ? object.type.stock! : 0 }),
+      });
+    }
     sections.push(meddle);
+    // Telling the picked person something about it, true or not (section 9.4).
+    if (c && (object.type.breakable || object.type.stock)) {
+      const tell: MenuSection = { heading: `Tell ${c.name} that it …`, items: [] };
+      const say = (label: string, relation: 'works' | 'holds', value: boolean): void => {
+        tell.items.push({ label, run: () => sim.enqueue({ type: 'tell', character: c.id, object: object.index, relation, value }) });
+      };
+      if (object.type.breakable) {
+        say('🗣️ … is broken', 'works', false);
+        say('🗣️ … works', 'works', true);
+      }
+      if (object.type.stock) {
+        say('🗣️ … is empty', 'holds', false);
+        say('🗣️ … is full', 'holds', true);
+      }
+      sections.push(tell);
+    }
     menu.open(clientX, clientY, `${object.type.name}${objectState(object)}`, sections);
     return;
   }

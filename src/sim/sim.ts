@@ -1,10 +1,14 @@
 import { ActionCatalog, socialAction, type ActionDef } from './agent/actions.ts';
 import { createCharacter, tileOf, type Character, type PersonDef } from './agent/character.ts';
 import { MIN_SCORE, appeal, socialAppeal } from './agent/decide.ts';
-import { NATURAL_AFFINITY, addStress, react, relieve } from './agent/feelings.ts';
+import { NATURAL_AFFINITY, START_TRUST, addStress, react, relieve } from './agent/feelings.ts';
 import { endTask, startTask, updateLife, updateMood, whyNot } from './agent/life.ts';
 import { startSocial } from './agent/social.ts';
-import { TICKS_PER_GAME_MINUTE, dateAtTick, type GameDate } from './core/calendar.ts';
+import { TICKS_PER_DAY, TICKS_PER_GAME_MINUTE, dateAtTick, type GameDate } from './core/calendar.ts';
+import { subjectOfObject } from './mind/beliefs.ts';
+import { Concepts } from './mind/concepts.ts';
+import { VOICE_CONFIDENCE, fearOf, forgetEmpty, hear } from './mind/mind.ts';
+import { objectRef, person, type Clause, type Thought } from './mind/thought.ts';
 import { Rng } from './core/rng.ts';
 import { fill, lowerFirst, the } from './core/text.ts';
 import { startWalk, stepWalk, type Emit, type WalkEventKind } from './agent/walk.ts';
@@ -24,7 +28,9 @@ export type Command =
   | { type: 'walk-to-object'; character: number; object: number }
   | { type: 'set-door'; door: number; state: DoorState }
   /** Tampering with an object's state (section 9.8). */
-  | { type: 'set-object'; object: number; dirt?: number; broken?: boolean };
+  | { type: 'set-object'; object: number; dirt?: number; broken?: boolean; stock?: number }
+  /** The Voice tells a character something about an object, true or not (section 9.4). */
+  | { type: 'tell'; character: number; object: number; relation: 'works' | 'holds'; value: boolean };
 
 export type EventKind =
   | WalkEventKind
@@ -53,7 +59,21 @@ export type EventKind =
   | 'row'
   | 'prank'
   | 'comfort'
-  | 'grumbled';
+  | 'grumbled'
+  | 'sorry'
+  | 'found'
+  | 'found-out'
+  | 'told'
+  | 'greeted'
+  | 'snubbed'
+  | 'thanked'
+  | 'avoided'
+  | 'forgave'
+  | 'feared'
+  | 'overcame'
+  | 'wished'
+  | 'wish'
+  | 'wish-lost';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -75,7 +95,46 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'row',
   'prank',
   'comfort',
+  'sorry',
+  'found-out',
+  'snubbed',
+  'thanked',
+  'feared',
+  'overcame',
+  'wish',
 ]);
+
+/**
+ * Each notable kind of event as a verb, so that what happened is kept as a
+ * thought and can be told in words later, by anyone (section 8.1).
+ */
+const EVENT_VERBS: Partial<Record<EventKind, string>> = {
+  broke: 'break',
+  repaired: 'repair',
+  accident: 'have-accident',
+  collapsed: 'collapse',
+  queue: 'queue-for',
+  'gave-up': 'give-up-on',
+  'walked-in': 'walk-in-on',
+  caught: 'catch',
+  meltdown: 'melt-down',
+  calmed: 'calm-down',
+  mishap: 'have-mishap',
+  sick: 'fall-ill',
+  well: 'recover',
+  retched: 'be-sick',
+  hug: 'hug',
+  row: 'row-with',
+  prank: 'prank',
+  comfort: 'comfort',
+  sorry: 'apologise-to',
+  'found-out': 'find-out',
+  snubbed: 'snub',
+  thanked: 'thank',
+  feared: 'face-fear',
+  overcame: 'overcome-fear',
+  wish: 'fulfil-wish',
+};
 const MAX_CHRONICLE = 4000;
 /** How much an order that goes against the grain adds to Stress (section 4.7). */
 const UNWELCOME_ORDER = 13;
@@ -91,6 +150,8 @@ export interface SimEvent {
   person?: number;
   /** A plain sentence for the console and the status line. */
   text: string;
+  /** What happened as a thought, for the events the Chronicle keeps. */
+  thought?: Thought;
 }
 
 export interface SimOptions {
@@ -115,6 +176,8 @@ export class Sim {
   readonly rng: Rng;
   readonly world: World;
   readonly catalog: ActionCatalog;
+  /** Shared common sense: what is where, what it allows, what that fixes (section 7). */
+  readonly concepts: Concepts;
   readonly characters: Character[] = [];
   /** The most recent events, oldest first. */
   readonly events: SimEvent[] = [];
@@ -132,6 +195,7 @@ export class Sim {
     this.rng = new Rng(options.seed);
     this.world = new World(options.map, options.objectTypes);
     this.catalog = new ActionCatalog(options.objectTypes, options.adverts);
+    this.concepts = new Concepts(this.world, this.catalog, options.objectTypes);
     this.autonomy = options.autonomy ?? true;
     const claims = new Map<number, number>();
     const spawned = new Set<number>();
@@ -152,7 +216,7 @@ export class Sim {
       const c = this.characters[i]!;
       for (const other of this.characters) {
         const role = other === c ? undefined : def.family?.[other.name];
-        if (role) c.relations[other.id] = { role, affinity: NATURAL_AFFINITY[role], trust: 70 };
+        if (role) c.relations[other.id] = { role, affinity: NATURAL_AFFINITY[role], trust: START_TRUST };
       }
       updateMood(c);
     });
@@ -175,6 +239,7 @@ export class Sim {
   /** Advances the world by one tick. */
   step(): void {
     for (const command of this.queue.splice(0)) this.apply(command);
+    if (this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
     for (const c of this.characters) {
       updateLife(this, c);
       stepWalk(this.world, c, this.walkEmit);
@@ -189,31 +254,56 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 3,
+      version: 4,
       tick: this.tick,
       rng: this.rng.state,
       doors: this.world.doors.map((d) => d.state),
       doorLocks: this.world.doors.map((d) => d.lockedBy),
       rooms: this.world.rooms.map((r) => ({ user: r.user, queue: [...r.queue] })),
-      objects: this.world.objects.map((o) => ({ users: [...o.users], dirt: o.dirt, broken: o.broken })),
+      objects: this.world.objects.map((o) => ({ users: [...o.users], dirt: o.dirt, broken: o.broken, stock: o.stock })),
       characters: structuredClone(this.characters),
     };
   }
 
   /** Adds an event to the log. */
-  record(kind: EventKind, c: Character, text: string, detail: { door?: number; object?: number; person?: number }): void {
+  record(kind: EventKind, c: Character, text: string, detail: { door?: number; object?: number; person?: number; thought?: Thought }): void {
     const event: SimEvent = { tick: this.tick, kind, character: c.id, text };
     if (detail.door !== undefined) event.door = detail.door;
     if (detail.object !== undefined) event.object = detail.object;
     if (detail.person !== undefined) event.person = detail.person;
     this.events.push(event);
     if (NOTABLE.has(kind)) {
+      event.thought = detail.thought ?? this.thoughtOf(kind, c, detail);
       this.chronicle.push(event);
       if (this.chronicle.length > MAX_CHRONICLE) this.chronicle.shift();
     }
     if (this.events.length > MAX_EVENTS) this.events.shift();
     this.eventCount++;
     this.eventCounts[kind] = (this.eventCounts[kind] ?? 0) + 1;
+  }
+
+  /** The event as a thought: who did what to whom or to what. */
+  private thoughtOf(kind: EventKind, c: Character, detail: { object?: number; person?: number }): Thought {
+    const object = detail.object === undefined ? null : this.world.objects[detail.object]!;
+    const thing = object ? objectRef(object.type.id, object.index) : undefined;
+    const content: Clause = { subject: person(c.id), verb: EVENT_VERBS[kind] ?? kind, time: 'past' };
+    if (kind === 'broke' && thing) content.subject = thing;
+    else if (kind === 'caught' && detail.person !== undefined) {
+      // Recorded under the one who was caught; told as the one who caught them.
+      content.subject = person(detail.person);
+      content.object = person(c.id);
+    } else if (detail.person !== undefined) content.object = person(detail.person);
+    else if (thing) content.object = thing;
+    return { act: 'Inform', content };
+  }
+
+  /** The morning delivery: the fridge is full again (until there is shopping to do, in step 9). */
+  private deliver(): void {
+    for (const object of this.world.objects) {
+      if (!object.type.stock) continue;
+      object.stock = object.type.stock;
+      for (const c of this.characters) forgetEmpty(c, object);
+    }
   }
 
   /** How often an event of this kind has happened since the start. */
@@ -244,9 +334,13 @@ export class Sim {
         const wanted = appeal(this, c, object, action);
         const unwelcome = wanted === null || wanted.score < MIN_SCORE;
         const interrupted = c.task !== null && !c.task.commanded;
+        // Being sent into what they dread costs double (section 4.6).
+        const dreaded = fearOf(this, c, object, action) !== null;
         endTask(this, c, false);
-        if (startTask(this, c, object, action, true, 'the Voice said so')) this.resent(c, unwelcome, interrupted);
-        else cannot('there is no way there');
+        if (startTask(this, c, object, action, true, 'the Voice said so')) {
+          if (dreaded && c.task) c.task.dreaded = true;
+          this.resent(c, unwelcome || dreaded, interrupted, dreaded);
+        } else cannot('there is no way there');
         break;
       }
       case 'do-to': {
@@ -301,6 +395,18 @@ export class Sim {
         if (!object) break;
         if (command.dirt !== undefined) object.dirt = Math.max(0, Math.min(100, command.dirt));
         if (command.broken !== undefined) object.broken = command.broken;
+        if (command.stock !== undefined && object.type.stock) object.stock = Math.max(0, Math.min(object.type.stock, command.stock));
+        break;
+      }
+      case 'tell': {
+        const c = this.characters[command.character];
+        const object = this.world.objects[command.object];
+        if (!c || !object || (command.relation === 'holds' && !object.type.stock)) break;
+        const name = the(object.type.name);
+        const value = command.relation === 'works' ? (command.value ? 'yes' : 'no') : command.value ? 'food' : 'none';
+        const claim = command.relation === 'works' ? (command.value ? 'works' : 'is broken') : command.value ? 'is full' : 'is empty';
+        const believes = hear(this, c, subjectOfObject(object.index), command.relation, value, { kind: 'voice' }, VOICE_CONFIDENCE);
+        this.record('told', c, `The Voice told ${c.name} that ${name} ${claim}.${believes ? '' : ` ${c.name} knows better.`}`, { object: object.index });
         break;
       }
     }
@@ -314,14 +420,14 @@ export class Sim {
   }
 
   /** What being ordered about does to them. */
-  private resent(c: Character, unwelcome: boolean, interrupted: boolean): void {
+  private resent(c: Character, unwelcome: boolean, interrupted: boolean, dreaded = false): void {
     if (!unwelcome) {
       // Being told to do what they wanted anyway is no burden; it even helps a little (section 9.3).
       relieve(c, 2);
       return;
     }
     const before = c.stress;
-    addStress(this, c, UNWELCOME_ORDER + (interrupted ? INTERRUPTED : 0));
+    addStress(this, c, (UNWELCOME_ORDER + (interrupted ? INTERRUPTED : 0)) * (dreaded ? 2 : 1));
     if (!c.meltdown) {
       react(this, c, c.stress >= 50 ? '😠' : '😒');
       if (before < 50 && c.stress >= 50) this.record('grumbled', c, `${c.name} is fed up with being ordered about.`, {});
