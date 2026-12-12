@@ -2,6 +2,23 @@
 
 How to build the game described in [DESIGN.md](DESIGN.md). Section numbers below refer to that document.
 
+## Progress and running it
+
+Steps 0, 1 and 2 are built. Step 3 is next.
+
+What can be seen and done so far: Viktor lives alone in the house and looks after himself. Click him to open the Inspector (needs, mood and its reasons, what he is doing and why, the options he just weighed). Right-click any object to give him an order or to meddle with the object (break it, mend it, make it filthy); right-click the floor to send him there. The night runs fast while he sleeps.
+
+Changes from the plan: the low-resolution pixel pass was tried in step 0 and dropped. The game is drawn smooth, with textures painted in code and soft shadows.
+
+| Command | What it does |
+|---|---|
+| `npm install` | Fetches the tools (once) |
+| `npm run dev` | Starts the game at http://localhost:5173 |
+| `npm test` | Runs the unit tests and the soak test |
+| `npm run console -- --days 1` | Runs the simulation in the terminal with no graphics |
+| `npm run balance -- --days 3` | Reports how each character spent their days: hours per activity, lowest needs, mood |
+| `npm run build` | Type-checks and builds the page into `dist/` |
+
 ## 1. Approach
 
 - **Playable at every step.** Each step ends with something that runs in the browser and can be judged by watching it.
@@ -28,7 +45,7 @@ src/
     town/           streets, businesses, traffic, coarse simulation
     save/           serialise, version, migrate
   data/             objects, concepts, lexicon, patterns, quirks, maps, families
-  render/           Three.js scene, camera, procedural models, animation, pixel pass
+  render/           Three.js scene, camera, procedural models and textures, animation
   ui/               top bar, Inspector, bubbles, menus, Voice bar, Chronicle, people list
   audio/            voice blips
 tests/              unit tests and soak tests
@@ -62,7 +79,7 @@ Phase A is the complete single-house game. Steps 3 and 5 carry the checkpoints t
 
 ### Step 0. Skeleton (S)
 
-- **Build:** Vite, TypeScript, Three.js and a test runner. The folder layout above. A fixed-tick loop with pause, 1x, 5x and 30x. The calendar. An empty tiled floor under an orthographic camera at the isometric angle, with rotation in 90° steps, zoom and the low-resolution pixel pass. The top bar with weekday, season, year, clock and day count.
+- **Build:** Vite, TypeScript, Three.js and a test runner. The folder layout above. A fixed-tick loop with pause, 1x, 5x and 30x. The calendar. An empty tiled floor under an orthographic camera at the isometric angle, with rotation in 90° steps and zoom. The top bar with weekday, season, year, clock and day count.
 - **Done when:** the page shows the floor and "Monday · Spring · Year 1 · 06:00 · Day 1"; the speed buttons change how fast the clock runs; a headless test advances one game day.
 
 ### Step 1. House and walking (M)
@@ -151,7 +168,7 @@ Steps 0 and 1 in order:
 
 1. Create the project and the folder layout; get an empty page building and a test passing.
 2. Write the clock, the calendar and the fixed-tick loop with speed control, and test them headless.
-3. Draw a tiled floor under the isometric camera with rotation, zoom and the pixel pass.
+3. Draw a tiled floor under the isometric camera with rotation and zoom.
 4. Add the top bar.
 5. Define the map format: tiles, edge walls, doors, stairs, objects.
 6. Write the Novak house in that format and render it with cut-down walls and the floor switcher.

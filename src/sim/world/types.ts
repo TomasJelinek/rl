@@ -1,0 +1,211 @@
+/**
+ * The map format and the shared world types.
+ *
+ * Coordinates: x grows east, y grows south, both in whole tiles.
+ * Levels: -1 is the cellar, 0 the ground floor, 1 upstairs.
+ */
+export type Dir = 'N' | 'E' | 'S' | 'W';
+
+export const DIR_VECTORS: Record<Dir, { dx: number; dy: number }> = {
+  N: { dx: 0, dy: -1 },
+  E: { dx: 1, dy: 0 },
+  S: { dx: 0, dy: 1 },
+  W: { dx: -1, dy: 0 },
+};
+
+export const OPPOSITE: Record<Dir, Dir> = { N: 'S', E: 'W', S: 'N', W: 'E' };
+export const ALL_DIRS: readonly Dir[] = ['N', 'E', 'S', 'W'];
+
+export interface TilePos {
+  level: number;
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type FloorType =
+  | 'wood'
+  | 'planks'
+  | 'tile'
+  | 'carpet'
+  | 'stone'
+  | 'concrete'
+  | 'grass'
+  | 'path';
+
+/** Who may enter (section 6.3). Stored now, enforced from step 8. */
+export type AccessRule = 'public' | 'household' | 'private' | 'staff' | 'forbidden-to-some';
+
+// ---------------------------------------------------------------------------
+// Map file
+// ---------------------------------------------------------------------------
+
+/**
+ * A room is a set of rectangles on one level. Walls are not listed in the map:
+ * a wall stands on every tile edge where two different rooms meet, or where a
+ * room meets nothing. Later rooms in the list overwrite earlier ones, so the
+ * garden can be given as the whole lot and the house laid on top.
+ */
+export interface RoomData {
+  id: string;
+  name: string;
+  level: number;
+  floor: FloorType;
+  /** Outdoor rooms have no walls between each other and a fence at the lot edge. */
+  outdoor?: boolean;
+  access?: AccessRule;
+  rects: Rect[];
+  /** Areas with a different floor, such as a garden path. */
+  patches?: { floor: FloorType; rects: Rect[] }[];
+}
+
+/** One edge of one tile. */
+export interface EdgeRef {
+  level: number;
+  x: number;
+  y: number;
+  side: Dir;
+}
+
+export type DoorState = 'open' | 'closed' | 'locked';
+
+export interface DoorData extends EdgeRef {
+  id: string;
+  name: string;
+  state?: DoorState;
+}
+
+/**
+ * A straight staircase. (x, y) is the foot: the tile on the lower level where
+ * a character steps on. The stairs then run `length` tiles in direction `dir`
+ * and arrive on the tile after that, one level up.
+ */
+export interface StairData {
+  id: string;
+  lower: number;
+  x: number;
+  y: number;
+  dir: Dir;
+  length: number;
+}
+
+export interface ObjectData {
+  type: string;
+  level: number;
+  /** North-west corner of the footprint. */
+  x: number;
+  y: number;
+  /** The side the front faces. */
+  facing: Dir;
+}
+
+export interface MapData {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  levels: { level: number; name: string }[];
+  rooms: RoomData[];
+  /** Doorless gaps in walls. */
+  openings: EdgeRef[];
+  doors: DoorData[];
+  stairs: StairData[];
+  objects: ObjectData[];
+  /** Where the first character starts. */
+  spawn: TilePos;
+}
+
+// ---------------------------------------------------------------------------
+// Object types
+// ---------------------------------------------------------------------------
+
+export interface ObjectTypeDef {
+  id: string;
+  name: string;
+  /** Footprint in tiles when facing north or south; swapped for east and west. */
+  w: number;
+  h: number;
+  /** 'block': nobody can walk through it. 'free': it can be walked over (chairs, toys). */
+  walk: 'block' | 'free';
+  /** Where a character stands to use it: in front, on it, or anywhere beside it. */
+  use: 'front' | 'on' | 'around';
+  /** Hangs on the wall behind it (posters). */
+  wallMounted?: boolean;
+  /** Can break with use, and then needs a repair. */
+  breakable?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Built world
+// ---------------------------------------------------------------------------
+
+export interface Room {
+  index: number;
+  id: string;
+  name: string;
+  level: number;
+  floor: FloorType;
+  outdoor: boolean;
+  access: AccessRule;
+}
+
+export interface Door {
+  index: number;
+  id: string;
+  name: string;
+  level: number;
+  x: number;
+  y: number;
+  side: Dir;
+  state: DoorState;
+  /** The two tiles the door joins. */
+  a: TilePos;
+  b: TilePos;
+}
+
+export interface Stair {
+  index: number;
+  id: string;
+  lower: number;
+  upper: number;
+  dir: Dir;
+  length: number;
+  /** On the lower level. */
+  foot: TilePos;
+  /** On the upper level. */
+  head: TilePos;
+  /** The tiles the staircase occupies (x, y only; blocked on both levels). */
+  run: { x: number; y: number }[];
+}
+
+export interface WorldObject {
+  index: number;
+  type: ObjectTypeDef;
+  level: number;
+  x: number;
+  y: number;
+  /** Footprint after rotation. */
+  w: number;
+  h: number;
+  facing: Dir;
+  /** Where a character can stand to use it. */
+  useTiles: TilePos[];
+  // --- State that changes during the game (DESIGN.md section 3).
+  /** The character using it or on their way to it, or null. */
+  user: number | null;
+  /** 0 is spotless, 100 is filthy. */
+  dirt: number;
+  broken: boolean;
+}
+
+export type EdgeKind = 'open' | 'wall' | 'fence' | 'door';
+
+export function sameTile(a: TilePos, b: TilePos): boolean {
+  return a.level === b.level && a.x === b.x && a.y === b.y;
+}

@@ -24,7 +24,7 @@ Two things, in tension:
 ## 2. View and presentation
 
 - **Isometric view** of a tile grid, rendered in 3D with a fixed-angle camera that rotates in 90° steps and zooms. A straight top-down three-quarter view is available as a setting.
-- **Look:** warm and cosy with a pixel-art feel: an earthy palette, chunky readable characters, buildings shown as open cutaways with no ceilings. Walls facing the camera are cut down to knee height.
+- **Look:** warm and cosy: an earthy palette, textured floors and walls, soft shadows, chunky readable characters, buildings shown as open cutaways with no ceilings. Walls facing the camera are cut down to knee height.
 - **Floors:** cellar, ground floor, upstairs. A floor switcher shows one level at a time; characters on other levels appear as faded markers.
 - **Thought bubble** above the head: an icon for what the character is pursuing (fork, toilet, bed, gamepad, heart).
 - **Speech bubble:** one short generated English sentence. The reply appears in the listener's own bubble.
@@ -1043,7 +1043,7 @@ Only mechanics are borrowed. Setting, characters, look and content are our own.
 | Area | Choice |
 |---|---|
 | Language | TypeScript, running in the browser, built with Vite |
-| Rendering | Three.js: a real 3D scene viewed through an orthographic camera at an isometric angle, drawn at low resolution and scaled up unsmoothed for the pixel-art feel |
+| Rendering | Three.js: a real 3D scene viewed through an orthographic camera at an isometric angle, drawn smooth at full resolution, with textures painted in code and soft shadows |
 | Models | Low-poly meshes built in code from boxes, cylinders and spheres; flat colours, no textures. Free glTF model packs can replace them later |
 | Characters | Capsule body, sphere head, box limbs. They differ in height, build and hair shape, and each has a signature colour, a signature item and a walk of their own |
 | Animation | Procedural: limbs swing while walking; fixed poses for sitting, lying and using objects |
