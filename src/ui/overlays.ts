@@ -3,7 +3,7 @@ import { DIRTY } from '../sim/agent/actions.ts';
 import { iconOf } from '../sim/agent/life.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
-import { MELTDOWN_ICONS } from './words.ts';
+import { MELTDOWN_ICONS, speechBubble } from './words.ts';
 
 /**
  * At 30x a task can come and go between two frames. A bubble that kept up
@@ -21,6 +21,12 @@ const BUBBLE_HEIGHT = 44;
 interface Bubble {
   box: HTMLElement;
   icon: HTMLElement;
+  /** The sentence, while they are speaking at a speed it can be read at. */
+  words: HTMLElement;
+  said: string;
+  /** The room it takes on the page, tail included. */
+  w: number;
+  h: number;
   tag: HTMLElement;
   reaction: HTMLElement;
   marker: HTMLElement;
@@ -47,11 +53,14 @@ export class Overlays {
   private readonly badges = new Map<number, HTMLElement>();
   private readonly sim: Sim;
   private readonly view: GameView;
+  private readonly speed: () => number;
   private lastUpdate = 0;
 
-  constructor(root: HTMLElement, sim: Sim, view: GameView) {
+  /** `speed` is how fast the game is running: speech can only be read at 1x. */
+  constructor(root: HTMLElement, sim: Sim, view: GameView, speed: () => number = () => 1) {
     this.sim = sim;
     this.view = view;
+    this.speed = speed;
     root.append(this.layer);
   }
 
@@ -82,6 +91,13 @@ export class Overlays {
       const melting = c.meltdown ? MELTDOWN_ICONS[c.meltdown.style] : '';
       let icon = c.pose.asleep ? '💤' : (iconOf(sim, c) ?? '');
       let tag = `${melting && melting !== icon ? melting : ''}${c.sick ? '🤒' : ''}`;
+      // Speaking: at a speed that leaves time to read, the sentence itself;
+      // faster, what it is about and in what tone (section 8.7).
+      const speech = at !== null && !away ? speechBubble(c, sim.tick, this.speed()) : null;
+      if (speech && !speech.text) {
+        icon = speech.icon;
+        tag = speech.tone || tag;
+      }
       if (!icon) {
         icon = tag;
         tag = '';
@@ -106,9 +122,33 @@ export class Overlays {
         bubble.shownAt = now;
       }
 
-      const visible = at !== null && !away && (bubble.shown !== '' || bubble.reacting !== '');
+      const speaking = speech !== null && speech.text !== '';
+      const visible = at !== null && !away && (speaking || bubble.shown !== '' || bubble.reacting !== '');
       bubble.box.hidden = !visible;
       if (!visible) continue;
+      bubble.box.classList.toggle('speaking', speaking);
+      bubble.words.hidden = !speaking;
+      bubble.icon.hidden = speaking;
+      if (speaking) {
+        if (bubble.said !== speech.text) {
+          bubble.said = speech.text;
+          setText(bubble.words, speech.text);
+          // Measured once a sentence: bubbles are stacked by the room they take.
+          bubble.w = bubble.box.offsetWidth + 6;
+          bubble.h = bubble.box.offsetHeight + 12;
+        }
+        bubble.tag.hidden = true;
+        bubble.reaction.hidden = bubble.reacting === '';
+        bubble.box.classList.remove('thinking');
+        bubble.box.classList.toggle('selected', picked);
+        bubble.x = at.x;
+        bubble.y = at.y;
+        shown.push(bubble);
+        continue;
+      }
+      bubble.said = '';
+      bubble.w = BUBBLE_WIDTH;
+      bubble.h = BUBBLE_HEIGHT;
       // With nothing else to show, the reaction is the bubble.
       const alone = bubble.shown === '';
       setText(bubble.icon, alone ? bubble.reacting : bubble.shown);
@@ -131,7 +171,9 @@ export class Overlays {
       let top = bubble.y;
       for (let k = 0; k < i; k++) {
         const below = shown[k]!;
-        if (Math.abs(bubble.x - below.x) < BUBBLE_WIDTH && Math.abs(top - (below.y - below.lift)) < BUBBLE_HEIGHT) top = below.y - below.lift - BUBBLE_HEIGHT;
+        const belowBottom = below.y - below.lift;
+        const apart = (bubble.w + below.w) / 2;
+        if (Math.abs(bubble.x - below.x) < apart && top > belowBottom - below.h && top - bubble.h < belowBottom) top = belowBottom - below.h;
       }
       bubble.lift += (bubble.y - top - bubble.lift) * ease;
       bubble.box.style.transform = `translate(${bubble.x.toFixed(1)}px, ${(bubble.y - bubble.lift).toFixed(1)}px) translate(-50%, -100%)`;
@@ -160,15 +202,17 @@ export class Overlays {
   private build(color: string): Bubble {
     const box = el('div', 'bubble');
     const icon = el('span', 'bubble-icon');
+    const words = el('span', 'bubble-words');
+    words.hidden = true;
     const tag = el('span', 'bubble-tag');
     const reaction = el('span', 'bubble-reaction');
     const marker = el('div', 'ghost-tag');
     box.style.setProperty('--who', color);
     marker.style.setProperty('--who', color);
-    box.append(icon, tag, reaction);
+    box.append(icon, words, tag, reaction);
     box.hidden = true;
     marker.hidden = true;
     this.layer.append(box, marker);
-    return { box, icon, tag, reaction, marker, shown: '', shownAt: 0, wantedAt: 0, reacting: '', reactingAt: 0, reactingSeen: 0, x: 0, y: 0, lift: 0 };
+    return { box, icon, words, said: '', w: BUBBLE_WIDTH, h: BUBBLE_HEIGHT, tag, reaction, marker, shown: '', shownAt: 0, wantedAt: 0, reacting: '', reactingAt: 0, reactingSeen: 0, x: 0, y: 0, lift: 0 };
   }
 }

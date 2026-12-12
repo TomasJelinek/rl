@@ -1,6 +1,7 @@
 import type { Belief } from '../mind/beliefs.ts';
 import type { Recall } from '../mind/memory.ts';
 import type { PathStep } from '../path/astar.ts';
+import type { Register } from '../talk/lexicon.ts';
 import type { TilePos } from '../world/types.ts';
 import type { PoseKind, Stage } from './actions.ts';
 import { NEEDS, personalRate, type Need, type Needs } from './needs.ts';
@@ -11,6 +12,9 @@ export const WALK_SPEED = 0.15;
 export const STAIR_SPEED = 0.075;
 /** How long it takes to open a closed door, in ticks. */
 export const DOOR_OPEN_TICKS = 8;
+
+/** How far a character takes the Voice at its word to begin with (section 9.4). */
+export const START_VOICE_TRUST = 80;
 
 export type Activity = 'idle' | 'walking' | 'opening-door' | 'on-stairs';
 
@@ -134,10 +138,38 @@ export interface Desire {
   until: number | null;
 }
 
+/** How someone talks, beyond what their age and temper already say (section 8.3). */
+export interface SpeechDef {
+  /** Their way with words, if it is not simply that of their age. */
+  register?: Register;
+  /** Two or three pet words they reach for. */
+  pet?: string[];
+  /** The one thing they always say. */
+  catchphrase?: string;
+  /** When it comes out: at a hobby or an action (by id), when hurrying someone ("hurry"), or when they will not be told ("insist"). */
+  catchWhen?: string[];
+  /** How high their voice is, in hertz: only the page uses it, for the blips. */
+  pitch?: number;
+}
+
+/** What is being said right now: the bubble over a head (section 8.7). */
+export interface Saying {
+  text: string;
+  /** What it is about, and in what tone: all that is left of the bubble at speed. */
+  icon: string;
+  tone: string;
+  /** A laugh, an eye-roll, a sigh beside the bubble. */
+  gesture?: string;
+  from: number;
+  until: number;
+}
+
 /** A person as written in a family file. */
 export interface PersonDef {
   name: string;
   surname: string;
+  /** For "he" and "she", "Mom" and "Dad". */
+  sex: 'f' | 'm';
   age: number;
   job: string;
   /** The type of bed they call their own. */
@@ -161,6 +193,7 @@ export interface PersonDef {
   fears?: FearDef[];
   /** What their hobbies can set them wanting. */
   wishes?: WishDef[];
+  speech?: SpeechDef;
   /** Needs at the start of the game. */
   needs: Needs;
 }
@@ -236,6 +269,7 @@ export interface Character {
   id: number;
   name: string;
   surname: string;
+  sex: 'f' | 'm';
   age: number;
   job: string;
   stage: Stage;
@@ -310,6 +344,35 @@ export interface Character {
   fears: Fear[];
   wishes: WishDef[];
   desires: Desire[];
+  /** 0–100: how far they take the Voice at its word. It falls when the Voice is caught out (section 9.4). */
+  voiceTrust: number;
+
+  // --- How they talk (section 8)
+  speech: SpeechDef;
+  /** Words picked up beyond their years, from what they overheard. */
+  words: string[];
+  /** What they said lately, so that they do not say it again at once. */
+  spoken: { text: string; tick: number; patterns?: number[] }[];
+  /** The bubble over their head, if they are saying something. */
+  saying: Saying | null;
+  /** The conversation they are in, by its id, or null. */
+  talk: number | null;
+  /** What they told whom, and when: nobody tells the same person the same news twice. Keyed "listener|matter". */
+  told: Record<string, number>;
+
+  // --- What they owe and may not do (sections 8.4 and 10.1)
+  /** Schoolwork for today: none set, still to do, or done. */
+  homework: 'none' | 'due' | 'done';
+  /** A kind of activity they were told to leave alone, and until when ("screen" until the homework is done). */
+  forbidden: { group: string; until: number } | null;
+  /** When they last asked leave for something, so as not to nag. */
+  askedAt: number;
+  /** What they are on their way to ask leave for. */
+  asking: { object: number; action: string } | null;
+  /** Things they said they would mend, by object index, and until when it is on their mind. */
+  errands: { object: number; until: number }[];
+  /** What they agreed to do next: a game of something together, the homework after all. */
+  intent: { object: number; action: string; until: number } | null;
 
   // --- What they are doing
   task: Task | null;
@@ -335,6 +398,7 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     id,
     name: def.name,
     surname: def.surname,
+    sex: def.sex,
     age: def.age,
     job: def.job,
     stage: def.stage,
@@ -391,6 +455,19 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     fears: (def.fears ?? []).map((fear) => ({ ...fear, faced: 0 })),
     wishes: (def.wishes ?? []).map((wish) => ({ ...wish })),
     desires: [],
+    voiceTrust: START_VOICE_TRUST,
+    speech: { ...def.speech, pet: [...(def.speech?.pet ?? [])] },
+    words: [],
+    spoken: [],
+    saying: null,
+    talk: null,
+    told: {},
+    homework: 'none',
+    forbidden: null,
+    askedAt: -1e9,
+    asking: null,
+    errands: [],
+    intent: null,
     task: null,
     pose: { kind: 'stand', on: null, asleep: false },
     idleUntil: 0,

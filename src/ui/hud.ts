@@ -39,6 +39,8 @@ interface Chip {
 export class Hud {
   /** Whether the night runs fast while everyone is asleep (docs/design.md section 2). */
   fastNight = true;
+  /** Whether speech is heard as blips (M). */
+  voices = true;
 
   private readonly date = el('div', 'date');
   private readonly population = el('b', '');
@@ -48,6 +50,7 @@ export class Hud {
   private readonly chips: Chip[] = [];
   private readonly nightButton: HTMLButtonElement;
   private readonly pathButton: HTMLButtonElement;
+  private readonly voiceButton: HTMLButtonElement;
   private readonly followButton: HTMLButtonElement;
   private readonly peekButton: HTMLButtonElement;
   private readonly chronicleButton: HTMLButtonElement;
@@ -147,7 +150,10 @@ export class Hud {
     this.pathButton = button('Route', 'Show the route being walked (O)', () => {
       view.showPaths = !view.showPaths;
     });
-    options.append(this.followButton, this.nightButton, this.pathButton);
+    this.voiceButton = button('Voices', 'Hear a few blips when someone speaks (M)', () => {
+      this.voices = !this.voices;
+    });
+    options.append(this.followButton, this.nightButton, this.pathButton, this.voiceButton);
     side.append(floors, camera, options);
 
     // --- Status line.
@@ -184,6 +190,7 @@ export class Hud {
     for (const [level, b] of this.levelButtons) b.box.classList.toggle('on', view.level === level);
     this.nightButton.classList.toggle('on', this.fastNight);
     this.pathButton.classList.toggle('on', view.showPaths);
+    this.voiceButton.classList.toggle('on', this.voices);
     this.followButton.classList.toggle('on', view.follow);
     this.peekButton.classList.toggle('on', view.peek && view.canPeek);
     this.peekButton.disabled = !view.canPeek;

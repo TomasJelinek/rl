@@ -5,7 +5,10 @@ import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR } from '../src/sim/core/calendar.ts'
 import { NOTABLE, type SimEvent } from '../src/sim/sim.ts';
 import { CHRONICLE_ICONS, chronicleDays, splitAtNames } from '../src/ui/chronicle.ts';
 import { moodWord, summary } from '../src/ui/inspector.ts';
-import { STRESS_STEPS, conditions, faceOf, listed, shameWord, stressWord, whoLine } from '../src/ui/words.ts';
+import { blips, pitchOf } from '../src/ui/voice.ts';
+import { STRESS_STEPS, TONE_ICONS, conditions, faceOf, listed, shameWord, speechBubble, stressWord, talkLines, whoLine } from '../src/ui/words.ts';
+import { person, thing } from '../src/sim/mind/thought.ts';
+import { speak } from '../src/sim/talk/speech.ts';
 import { familySim, livingSim } from './helpers.ts';
 
 describe('the Inspector in words', () => {
@@ -196,5 +199,75 @@ describe('several people in one place', () => {
       expect(world.roomAtTile(outside.level, x, y)?.id).toBe('landing');
       expect(world.isWalkable(outside.level, x, y)).toBe(true);
     }
+  });
+});
+
+describe('speech on the page', () => {
+  it('shows the sentence at 1x and when paused, and only topic and tone at speed', () => {
+    const sim = familySim(1, false);
+    const tom = sim.characters[3]!;
+    expect(speechBubble(tom, sim.tick, 1)).toBeNull();
+    const said = speak(sim, tom, [{ act: 'Complain', tone: 'sad', content: { subject: person(tom.id), verb: 'feel', object: thing('hunger'), amount: 80 } }])!;
+    expect(speechBubble(tom, sim.tick, 1)).toEqual({ text: said.text, icon: '🍽️', tone: TONE_ICONS['sad'] });
+    expect(speechBubble(tom, sim.tick, 0)!.text).toBe(said.text);
+    expect(speechBubble(tom, sim.tick, 5)).toEqual({ text: '', icon: '🍽️', tone: TONE_ICONS['sad'] });
+    expect(speechBubble(tom, sim.tick, 30)!.text).toBe('');
+    // A gesture goes after the words, and stands for the tone at speed.
+    tom.saying!.gesture = '🙄';
+    expect(speechBubble(tom, sim.tick, 1)!.text).toBe(`${said.text} 🙄`);
+    expect(speechBubble(tom, sim.tick, 30)!.tone).toBe('🙄');
+    // Read, and gone.
+    expect(speechBubble(tom, tom.saying!.until, 1)).toBeNull();
+  });
+
+  it('has a picture for every tone a thought can have', () => {
+    for (const tone of ['neutral', 'warm', 'irritated', 'angry', 'sad', 'playful', 'cold', 'ashamed', 'excited', 'afraid']) expect(TONE_ICONS[tone], tone).toBeDefined();
+  });
+
+  it('keeps a transcript of what each person said and heard', () => {
+    const sim = familySim(2);
+    sim.run(TICKS_PER_DAY);
+    for (const c of sim.characters) {
+      const lines = talkLines(sim, c, 8);
+      expect(lines.length, c.name).toBeGreaterThan(0);
+      expect(lines.length).toBeLessThanOrEqual(8);
+      // Oldest first, and all of it something they said or were in earshot of.
+      for (let i = 1; i < lines.length; i++) expect(lines[i]!.id).toBeGreaterThan(lines[i - 1]!.id);
+      for (const line of lines) {
+        const u = sim.said.find((s) => s.id === line.id)!;
+        expect(u.speaker === c.id || u.heard.includes(c.id)).toBe(true);
+        expect(line.overheard).toBe(u.speaker !== c.id && u.to !== c.id);
+        expect(line.clock).toMatch(/^\d\d:\d\d$/);
+        expect(line.name).toBe(sim.characters[u.speaker]!.name);
+      }
+    }
+  });
+
+  it('gives each of the family a voice of their own, the children highest', () => {
+    const [viktor, hana, ema, tom] = familySim(1, false).characters;
+    expect(pitchOf(viktor!)).toBeLessThan(pitchOf(hana!));
+    expect(pitchOf(hana!)).toBeLessThan(pitchOf(ema!));
+    expect(pitchOf(ema!)).toBeLessThan(pitchOf(tom!));
+  });
+
+  it('turns a sentence into a few blips: a question rises, a shout is louder', () => {
+    const plain = blips('The TV is broken.', 220, 'neutral');
+    expect(plain.length).toBeGreaterThanOrEqual(4);
+    expect(plain.length).toBeLessThanOrEqual(9);
+    for (let i = 1; i < plain.length; i++) expect(plain[i]!.at).toBeGreaterThan(plain[i - 1]!.at);
+    for (const pip of plain) {
+      expect(pip.hertz).toBeGreaterThan(220 * 0.8);
+      expect(pip.hertz).toBeLessThan(220 * 1.25);
+    }
+    // The same words always sound the same; other words do not.
+    expect(blips('The TV is broken.', 220, 'neutral')).toEqual(plain);
+    expect(blips('Homework first.', 220, 'neutral').map((p) => p.hertz)).not.toEqual(plain.map((p) => p.hertz));
+    const asked = blips('Is the TV broken?', 220, 'neutral');
+    expect(asked.at(-1)!.hertz).toBeGreaterThan(220 * 1.05);
+    expect(blips('Stop it!', 220, 'angry')[0]!.gain).toBeGreaterThan(plain[0]!.gain);
+    expect(blips('I am sorry…', 220, 'ashamed')[0]!.gain).toBeLessThan(plain[0]!.gain);
+    // A long speech does not rattle on for ever.
+    expect(blips('If I play for one hour, I will do it after, I promise, honestly, really.', 330, 'neutral').length).toBe(9);
+    expect(blips('…', 220, 'neutral')).toEqual([]);
   });
 });

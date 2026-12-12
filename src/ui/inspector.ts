@@ -3,7 +3,7 @@ import { describe } from '../sim/agent/life.ts';
 import { CRITICAL, NEEDS, NEED_INFO, type Need } from '../sim/agent/needs.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
-import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine, attitudeWord, beliefLines, desireLines, fearLines, memoryLines, reasoningLine } from './words.ts';
+import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine, attitudeWord, beliefLines, desireLines, fearLines, memoryLines, reasoningLine, talkLines } from './words.ts';
 
 /** How many of the options a character weighed are shown. */
 /** How often the Mind part is read again, in real milliseconds. */
@@ -85,6 +85,8 @@ export class Inspector {
   private readonly relations = new Map<number, RelationRow>();
   private readonly options = el('div', 'options');
   private readonly mind = el('div', 'mind');
+  private readonly talk = el('div', 'talk');
+  private lastTalk = '';
   private readonly roles = new Map<number, { span: HTMLElement; role: string }>();
   private lastMind = '';
   private mindAt = -Infinity;
@@ -142,6 +144,7 @@ export class Inspector {
       section('Mood', feelings),
       section('Family', this.family),
       section('Mind', this.mind),
+      section('Talk', this.talk),
       section('Weighed just now', this.options),
     );
     this.box.hidden = true;
@@ -253,6 +256,26 @@ export class Inspector {
         }
         if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
         this.mind.replaceChildren(...rows);
+      }
+    }
+
+    // What they said and heard last: the newest at the bottom, as in a chat.
+    const lines = talkLines(this.sim, c);
+    const talkKey = `${c.id}:${lines.length}:${lines[lines.length - 1]?.id ?? -1}`;
+    if (talkKey !== this.lastTalk) {
+      this.lastTalk = talkKey;
+      if (lines.length === 0) this.talk.replaceChildren(el('div', 'option none', 'Not a word yet.'));
+      else {
+        this.talk.replaceChildren(
+          ...lines.map((line) => {
+            const row = el('div', line.overheard ? 'talk-line overheard' : 'talk-line');
+            const who = el('span', 'talk-who', line.name);
+            who.style.color = css(this.sim.characters[line.speaker]!.color);
+            row.title = `${line.clock} · ${line.name}${line.to ? ` to ${line.to}` : ', to nobody'}${line.overheard ? ' (overheard)' : ''}`;
+            row.append(who, el('span', 'talk-text', line.text));
+            return row;
+          }),
+        );
       }
     }
 

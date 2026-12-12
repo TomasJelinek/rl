@@ -32,7 +32,8 @@ describe('soak test', () => {
         idleSince = tick;
       }
       sim.step();
-      if (c.x !== lastX || c.y !== lastY) {
+      // With nowhere to go (asleep on the floor, beside himself) he is not stuck.
+      if (c.route.length === 0 || c.x !== lastX || c.y !== lastY) {
         lastMoved = tick;
         lastX = c.x;
         lastY = c.y;
@@ -67,6 +68,11 @@ describe('engineering rules', () => {
       /\bnew Date\b/,
       /\b(document|window|requestAnimationFrame|setTimeout|setInterval)\b/,
     ];
+    // The simulation knows nothing of the data it is given.
+    for (const file of files('src/sim')) {
+      const text = readFileSync(file, 'utf8');
+      expect(/from\s+['"][^'"]*\/data\//.test(text), `${file} imports from src/data`).toBe(false);
+    }
     for (const file of [...files('src/sim'), ...files('src/data')]) {
       const lines = readFileSync(file, 'utf8')
         .split('\n')

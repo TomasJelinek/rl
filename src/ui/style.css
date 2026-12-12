@@ -901,3 +901,35 @@ button:disabled {
   line-height: 1.35;
   padding-left: 8px;
 }
+
+/* Someone speaking: the bubble holds the sentence (section 8.7). */
+.bubble.speaking {
+  width: max-content;
+  max-width: 210px;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  color: #2a201a;
+  border-radius: 12px;
+  z-index: 1;
+}
+.bubble.speaking.selected {
+  z-index: 3;
+}
+
+/* The Inspector's transcript: what they said and heard last. */
+.talk-line {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 1px 0 1px 8px;
+}
+.talk-line.overheard {
+  opacity: 0.6;
+  font-style: italic;
+}
+.talk-who {
+  font-weight: bold;
+  margin-right: 5px;
+  filter: brightness(1.5) saturate(0.8);
+}

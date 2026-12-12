@@ -4,15 +4,19 @@ How to build the game described in [design.md](design.md). Section numbers below
 
 ## Progress and running it
 
-Steps 0 to 4 are built. Step 5 is next.
+Steps 0 to 5 are built. Step 6 is next.
 
 What can be seen and done so far: the four Novaks live in the house and look after themselves, each in their own way. They share and queue for things, lock the bathroom, get on each other's nerves, fall ill, have mishaps, and melt down when it all gets too much. Click a person (or press 1 to 4) to open the Inspector: needs, mood and its reasons, Stress and Shame, how they stand with the family, what they are doing and why, the options they just weighed. Right-click an object to give the picked person an order or to meddle with the object; right-click another person for a chat, a hug, a row, a prank or comfort; right-click the floor to send them there. C opens the Chronicle, F follows the picked person from floor to floor, and holding X peeks at the floor below. The night runs fast while everyone sleeps.
 
 Since step 4 they have minds. They go by what they believe, not by how things are: something that broke unseen is walked to and found broken, and the news travels when people chat. The fridge holds a day's food and is filled every morning; whoever finds it empty remembers it and eats something else. They remember what was done to them, give the culprit the cold shoulder days later, say sorry, get even or forgive with time. Each has things they want and things they dread. The Inspector's Mind part shows all of it, and the right-click menu on a fridge or anything breakable can tell the picked person something about it, true or not, or empty the fridge behind their backs.
 
+Since step 5 they talk. Every sentence is put together from what the speaker thinks, in their own voice: Viktor is short and rough, Hana warm, Ema a teenager, Tom eight. They greet each other, pass on news, complain and are given advice, ask favours and promise to see to things, tease, say sorry in words, and argue about what is true ("I saw it myself" against "The Voice said so"). On school days the children have homework and must ask before a screen; a parent who believes it is not done says no, a child may offer a deal, and whether the deal is taken depends on trust and on whether the last one was kept. Tom asks what words mean and picks up the ones he should not. At 1x the sentence is in a bubble over the speaker; at 5x and 30x the bubble shows only what it is about and in what tone. The Inspector has a Talk part with what the picked person said and heard, a few soft blips play for each sentence (M or the Voices button turns them off), and the right-click menu can put a cake in the fridge, take it away, or tell someone it is there when it is not.
+
 Changes from the plan: the low-resolution pixel pass was tried in step 0 and dropped. The game is drawn smooth, with textures painted in code and soft shadows. Houses stay at three levels at most (cellar, ground floor, one floor above); people on other floors show as faint ghosts with a name tag, so no floor has to be hidden to find someone.
 
-Notes from step 4: until there are words (step 5), an apology is a wordless "say sorry" between two people, and a chat silently passes on what each has seen of the house. Only first-hand news is passed on; hearsay that travels and drifts comes with gossip in step 6. The Voice's word is believed at a fixed 70 until Trust in the Voice exists (step 7). Ema's fear (her school report) waits for school in step 9.
+Notes from step 5: the language pack is data (`src/data/lang/`): about 960 words and 170 sentence patterns, checked by `npm run lint:lang`. Of the conversation engine, lying on purpose, gossip that drifts, jokes with callbacks and people taking sides wait for step 6; what is there now is honest talk, and mistakes only come from believing something false. The Voice still speaks through the right-click menu until the Voice bar of step 7. Homework is a daily duty with no school behind it yet (step 9): it is due on weekdays at 15:00 and forgotten the next morning. Checkpoint 2 was read by eye over several days and seeds; the voices can be told apart, and the best lines come from disputes and from Tom's questions. Fewer homework negotiations happen unattended than the design wants (one or two a week), because a child only asks when a parent is within earshot or the screen is in a shared room.
+
+Notes from step 4: only first-hand news is passed on; hearsay that travels and drifts comes with gossip in step 6. Trust in the Voice starts at 80 and drops by 20 each time it is caught out; the rest of it comes in step 7. Ema's fear (her school report) waits for school in step 9.
 
 Notes from step 3: in seven unattended days every week has a bathroom queue, mishaps, sickness, rows and pranks; a meltdown happens in most weeks, not all (the tests assert at least two weeks out of four). Seeing someone goes through furniture and open doors but not through walls and shut doors; walking lines are a different check.
 
@@ -23,6 +27,9 @@ Notes from step 3: in seven unattended days every week has a bathroom queue, mis
 | `npm test` | Runs the unit tests and the soak test |
 | `npm run console -- --days 1` | Runs the simulation in the terminal with no graphics |
 | `npm run balance -- --days 7 --seed 3` | Reports how each character spent their days: hours per activity, lowest needs, mood, Stress, how they stand with each other, and what the Chronicle holds (`--chronicle` prints it, `--all` lists every activity) |
+| `npm run balance -- --days 1 --talk` | The same, with everything that was said |
+| `npm run lint:lang` | Checks the language pack: every meaning the simulation uses has words, every act has patterns |
+| `npm run sample -- --n 200 --seed 1` | Says 200 sampled thoughts in the family's voices and marks what does not read as English (`--who Ema` for one speaker) |
 | `npm run build` | Type-checks and builds the page into `dist/` |
 
 ## 1. Approach

@@ -7,6 +7,7 @@ import { ACT_ON, confidenceNow, type Belief } from '../sim/mind/beliefs.ts';
 import { reason } from '../sim/mind/concepts.ts';
 import { feeling } from '../sim/mind/memory.ts';
 import { attitudeTo } from '../sim/mind/mind.ts';
+import { dateAtTick, formatClock } from '../sim/core/calendar.ts';
 import type { Sim } from '../sim/sim.ts';
 
 /**
@@ -184,4 +185,74 @@ export function reasoningLine(sim: Sim, c: Character): string | null {
 export function attitudeWord(sim: Sim, c: Character, other: Character): string {
   const about = attitudeTo(sim, c, other);
   return about.grievance ? `${about.word}, sore` : about.word;
+}
+
+/** The tone of something said, as a small picture beside the bubble (docs/design.md section 8.7). */
+export const TONE_ICONS: Record<string, string> = {
+  neutral: '',
+  warm: '💛',
+  irritated: '💢',
+  angry: '😠',
+  sad: '💧',
+  playful: '😜',
+  cold: '❄️',
+  ashamed: '😳',
+  excited: '✨',
+  afraid: '😨',
+};
+
+export interface SpeechBubble {
+  /** The sentence, with any gesture after it. Empty at speed. */
+  text: string;
+  /** What it is about. */
+  icon: string;
+  /** In what tone, or empty for a plain one. */
+  tone: string;
+}
+
+/**
+ * What the bubble of someone speaking shows: the sentence at 1x and when
+ * paused; faster than that there is no time to read, so only what it is
+ * about and in what tone (section 8.7). Null when they are saying nothing.
+ */
+export function speechBubble(c: Character, tick: number, speed: number): SpeechBubble | null {
+  const saying = c.saying;
+  if (!saying || tick >= saying.until || c.pose.asleep) return null;
+  const tone = TONE_ICONS[saying.tone] ?? '';
+  if (speed > 1) return { text: '', icon: saying.icon, tone: saying.gesture ?? tone };
+  return { text: saying.gesture ? `${saying.text} ${saying.gesture}` : saying.text, icon: saying.icon, tone };
+}
+
+export interface TalkLine {
+  id: number;
+  /** "07:42" */
+  clock: string;
+  /** The id of whoever said it, and their name. */
+  speaker: number;
+  name: string;
+  /** Who it was said to; empty for a mutter. */
+  to: string;
+  text: string;
+  /** They were not the one spoken to: they overheard it. */
+  overheard: boolean;
+}
+
+/** The last things someone said or heard, oldest first: the Inspector's transcript (section 8.7). */
+export function talkLines(sim: Sim, c: Character, limit = 8): TalkLine[] {
+  const lines: TalkLine[] = [];
+  for (let i = sim.said.length - 1; i >= 0 && lines.length < limit; i--) {
+    const u = sim.said[i]!;
+    if (u.speaker !== c.id && !u.heard.includes(c.id)) continue;
+    const speaker = sim.characters[u.speaker]!;
+    lines.push({
+      id: u.id,
+      clock: formatClock(dateAtTick(u.tick)),
+      speaker: u.speaker,
+      name: speaker.name,
+      to: u.to === null ? '' : sim.characters[u.to]!.name,
+      text: u.gesture ? `${u.text} ${u.gesture}` : u.text,
+      overheard: u.speaker !== c.id && u.to !== c.id,
+    });
+  }
+  return lines.reverse();
 }

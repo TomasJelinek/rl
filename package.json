@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "console": "node tools/console.ts",
-    "balance": "node tools/balance.ts"
+    "balance": "node tools/balance.ts",
+    "lint:lang": "node tools/lint-lang.ts",
+    "sample": "node tools/sample.ts"
   },
   "dependencies": {
     "three": "^0.187.0"

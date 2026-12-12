@@ -81,6 +81,12 @@ export interface ActionDef {
   roam?: string;
   /** Portions of food it takes out of a store: the object itself, or the nearest of that type. */
   takes?: { from: string; amount: number };
+  /** It uses up one of these kept in the object: only thought of by someone who believes there is one. */
+  item?: string;
+  /** What is left over, and in which type of object it is put away: the rest of the cake goes into the fridge. */
+  leaves?: { type: string; item: string; amount: number };
+  /** A duty it gets done: homework. Chosen by Willpower, not for the fun of it (section 5). */
+  duty?: 'homework';
 }
 
 /** Actions every object offers (docs/design.md section 9.3, generic verbs). */
@@ -237,7 +243,8 @@ export class ActionCatalog {
   constructor(objectTypes: readonly ObjectTypeDef[], adverts: Readonly<Record<string, readonly ActionDef[]>>) {
     for (const type of objectTypes) this.types.set(type.id, type);
     for (const [typeId, actions] of Object.entries(adverts)) {
-      if (!this.types.has(typeId)) throw new Error(`Actions: unknown object type "${typeId}"`);
+      const type = this.types.get(typeId);
+      if (!type) throw new Error(`Actions: unknown object type "${typeId}"`);
       const ids = new Set<string>();
       for (const action of actions) {
         const what = `Actions: ${typeId}.${action.id}`;
@@ -251,6 +258,8 @@ export class ActionCatalog {
           throw new Error(`${what}: "until" needs a positive effect on ${action.until}`);
         }
         if (action.takes && !this.types.get(action.takes.from)?.stock) throw new Error(`${what}: "${action.takes.from}" holds no food`);
+        if (action.item && !type.stock) throw new Error(`${what}: "${typeId}" keeps nothing`);
+        if (action.leaves && !this.types.get(action.leaves.type)?.stock) throw new Error(`${what}: "${action.leaves.type}" keeps nothing`);
         for (const seat of action.seat ?? []) {
           if (!this.types.has(seat)) throw new Error(`${what}: unknown seat type "${seat}"`);
         }
@@ -285,12 +294,21 @@ export class ActionCatalog {
     return this.dirtyTypes().has(typeId);
   }
 
+  /** The things that may be kept in an object of this type besides its everyday stock: "cake". */
+  itemsOf(typeId: string): string[] {
+    const items: string[] = [];
+    for (const action of this.own(typeId)) if (action.item && !items.includes(action.item)) items.push(action.item);
+    return items;
+  }
+
   /** What the command menu offers for an object, with why not where it cannot be done. */
   menu(object: WorldObject): { action: ActionDef; blocked: string | null }[] {
     const items: { action: ActionDef; blocked: string | null }[] = [];
     if (object.broken) items.push({ action: REPAIR, blocked: null });
     for (const action of this.own(object.type.id)) {
       if (action.hidden) continue;
+      // What is not there cannot be had: no cake, no slice of cake.
+      if (action.item && (object.items[action.item] ?? 0) < 1) continue;
       items.push({ action, blocked: object.broken ? 'broken' : null });
     }
     if (object.dirt >= WORTH_CLEANING) items.push({ action: CLEAN, blocked: null });

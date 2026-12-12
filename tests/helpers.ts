@@ -1,5 +1,6 @@
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { Sim } from '../src/sim/sim.ts';
@@ -8,17 +9,17 @@ import { World } from '../src/sim/world/world.ts';
 
 /** The Novak house with Viktor doing only what he is told: for walking tests. */
 export function novakSim(seed = 1): Sim {
-  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed, autonomy: false });
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed, autonomy: false, language: EN });
 }
 
 /** The Novak house with Viktor living by himself. */
 export function livingSim(seed = 1): Sim {
-  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed });
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: [NOVAKS[0]!], seed, language: EN });
 }
 
 /** The whole family at home. */
 export function familySim(seed = 1, autonomy = true): Sim {
-  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy });
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy, language: EN });
 }
 
 export function novakWorld(): World {

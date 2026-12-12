@@ -1,5 +1,6 @@
 import { TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { experience, settleWith, shareNews, wronged } from '../mind/mind.ts';
+import { closeTalk, openTalk, stepTalk, talkOf } from '../talk/conversation.ts';
 import type { Sim } from '../sim.ts';
 import { ALL_DIRS, DIR_VECTORS, type TilePos } from '../world/types.ts';
 import type { World } from '../world/world.ts';
@@ -16,6 +17,8 @@ const REACH = 1.6;
 const MAX_TRIES = 3;
 /** What the one on the receiving end shows. */
 const REACTIONS: Record<string, string> = { chat: '💬', hug: '🤗', row: '💢', prank: '😳', comfort: '🥲' };
+/** What is done in words, once there is a language to do it in (section 8.4). */
+const SPOKEN: ReadonlySet<ActionDef> = new Set([CHAT, ROW, COMFORT, SORRY]);
 
 /** The tiles next to a tile that can be stepped to from it. */
 function spotsBeside(world: World, at: TilePos): TilePos[] {
@@ -99,6 +102,7 @@ export function continueSocial(sim: Sim, c: Character, task: Task, action: Actio
     c.pose = { kind: 'use', on: null, asleep: false };
     face(c, other);
     sim.record('started', c, `${c.name} is ${action.doing.replace('{name}', other.name)}.`, {});
+    if (SPOKEN.has(action)) openTalk(sim, c, other, action);
     return;
   }
 
@@ -109,19 +113,28 @@ export function continueSocial(sim: Sim, c: Character, task: Task, action: Actio
   }
   hold(sim, other, 2);
   if (!other.task && other.route.length === 0) face(other, c);
+  // In words, it lasts as long as there is something to say; what it does for them is the same either way.
+  const talk = talkOf(sim, c);
+  const spoken = talk !== null && talk.a === c.id;
+  if (spoken && !stepTalk(sim, talk)) {
+    const turns = talk.turns;
+    closeTalk(sim, talk);
+    endTask(sim, c, turns >= 2 || action !== CHAT);
+    return;
+  }
   const nominal = action.minutes * TICKS_PER_GAME_MINUTE;
   for (const need of NEEDS) {
     const amount = action.effects[need];
-    if (!amount) continue;
+    if (!amount || task.ticksLeft <= 0) continue;
     let delta = amount / nominal;
     if (amount > 0 && need === 'fun') delta *= task.funFactor;
     c.needs[need] = clampNeed(c.needs[need] + delta);
     // Company is company for both, when it is friendly.
     if (need === 'social' && amount > 0 && action !== ROW) other.needs.social = clampNeed(other.needs.social + delta);
   }
-  if (!other.react || other.react.until < sim.tick + 20) other.react = { icon: REACTIONS[action.id] ?? action.icon, until: sim.tick + 40 };
-  task.ticksLeft--;
-  if (task.ticksLeft <= 0) endTask(sim, c, true);
+  if (!spoken && (!other.react || other.react.until < sim.tick + 20)) other.react = { icon: REACTIONS[action.id] ?? action.icon, until: sim.tick + 40 };
+  if (task.ticksLeft > 0) task.ticksLeft--;
+  if (!spoken && task.ticksLeft <= 0) endTask(sim, c, true);
 }
 
 function face(c: Character, other: Character): void {
@@ -137,11 +150,13 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
   const a = c.name;
   const b = other.name;
   if (action === CHAT) {
+    // Company is company for both: neither is in a hurry for the next chat.
+    other.recent[key] = (other.recent[key] ?? 0) + 0.5;
     bond(c, other, 1);
     relieve(c, 3);
     relieve(other, 3);
-    // Talking passes on what each knows of the house (section 7). The words come with speech.
-    shareNews(sim, c, other);
+    // Talking passes on what each knows of the house (section 7): in words if there are any, silently if not.
+    if (!sim.lang) shareNews(sim, c, other);
     for (const [who, whom] of [[c, other], [other, c]] as const) experience(sim, who, 'chat', c.id, whom.id, 3, '');
     sim.record('chat', c, `${a} had a chat with ${b}.`, { person: other.id });
   } else if (action === HUG) {

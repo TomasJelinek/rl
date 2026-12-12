@@ -10,7 +10,9 @@ import type { Sim } from '../sim.ts';
 import type { WorldObject } from '../world/types.ts';
 import { SEEN, believed, confidenceNow, findBelief, learn, subjectOfObject, ACT_ON, type Belief, type BeliefSource } from './beliefs.ts';
 import { attitude, concerns, feeling, memoriesAbout, remember, settle, type Attitude, type Memory } from './memory.ts';
-import { objectRef, person, type Clause } from './thought.ts';
+import { greet } from '../talk/conversation.ts';
+import { speak } from '../talk/speech.ts';
+import { objectRef, person, thing, voiceRef, type Clause, type Ref, type Thought } from './thought.ts';
 
 /**
  * The mind in motion (docs/design.md sections 4.6, 4.10 and 7): what a
@@ -20,8 +22,8 @@ import { objectRef, person, type Clause } from './thought.ts';
 
 /** Two people who have not seen each other for this long meet again when they do. */
 export const APART = 3 * TICKS_PER_GAME_HOUR;
-/** How sure someone is of what the Voice tells them, until Trust in the Voice exists (step 7). */
-export const VOICE_CONFIDENCE = 70;
+/** What being caught out costs the Voice in Trust (section 9.4). */
+export const VOICE_CAUGHT = 20;
 /** A fear makes whatever leads into it this much less appealing. */
 export const FEAR_FACTOR = 0.15;
 /** A fear faced this often fades for good. */
@@ -49,6 +51,16 @@ export function thinksBroken(c: Character, object: WorldObject, tick: number): b
 /** Whether the character holds this store of food to be empty. With no idea either way, there is food. */
 export function thinksEmpty(c: Character, source: WorldObject, tick: number): boolean {
   return c.beliefs.length > 0 && believed(c.beliefs, subjectOfObject(source.index), 'holds', tick) === 'none';
+}
+
+/** Whether the character holds that there is some of this in a store: "cake" in the fridge. Nobody takes a treat for granted. */
+export function thinksHas(c: Character, object: WorldObject, item: string, tick: number): boolean {
+  return believed(c.beliefs, subjectOfObject(object.index), `has:${item}`, tick) === 'yes';
+}
+
+/** Says something out loud that is not part of a conversation: an outcry, a greeting in passing. */
+function say(sim: Sim, c: Character, thoughts: Thought[], options: { to?: Character; here?: Ref } = {}): void {
+  if (sim.lang && c.talk === null) speak(sim, c, thoughts, options);
 }
 
 /** The store an action takes its food from: the object itself, or the nearest of the right type on the same level, or any. */
@@ -101,6 +113,39 @@ export function letDown(sim: Sim, c: Character, object: WorldObject): void {
   const name = the(object.type.name);
   addMoodlet(sim, c, { id: 'let-down', label: '', value: -3, hours: 1 }, `found ${name} broken`);
   sim.record('found', c, `${c.name} found ${name} broken.`, { object: object.index });
+  say(sim, c, [{ act: 'Complain', tone: 'irritated', content: { subject: objectRef(object.type.id, object.index), verb: 'be', object: thing('broken') } }]);
+}
+
+/**
+ * The character sees what else is kept in a store: the cake someone baked, or
+ * that there is none after all, whatever they were told (section 8.8).
+ */
+export function lookForItems(sim: Sim, c: Character, source: WorldObject): void {
+  const subject = subjectOfObject(source.index);
+  const here = objectRef(source.type.id, source.index);
+  for (const [item, count] of Object.entries(source.items)) {
+    if (count > 0) learn(c.beliefs, { subject, relation: `has:${item}`, object: 'yes', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
+  }
+  for (const belief of [...c.beliefs]) {
+    if (belief.subject !== subject || !belief.relation.startsWith('has:') || belief.object !== 'yes') continue;
+    const item = belief.relation.slice(4);
+    if ((source.items[item] ?? 0) > 0) continue;
+    const wrong = learn(c.beliefs, { subject, relation: belief.relation, object: 'no', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick).disproved;
+    const lied = wrong !== null && wrong.source.kind !== 'seen' && wrong.source.kind !== 'dream';
+    const name = the(source.type.name);
+    const text = `${c.name} found no ${item} in ${name}.`;
+    const missing: Clause = { subject: here, verb: 'hold', object: thing(item), mode: 'is-not' };
+    addMoodlet(sim, c, { id: 'let-down', label: '', value: -4, hours: 1 }, `found no ${item} in ${name}`);
+    react(sim, c, '😩');
+    const thoughts: Thought[] = [{ act: 'Complain', tone: 'sad', content: missing }];
+    if (lied) {
+      misled(sim, c, wrong, text, missing);
+      // Whoever said so said what was not: of the Voice, that is put plainly.
+      if (wrong.source.kind === 'voice') thoughts.push({ act: 'Accuse', tone: 'angry', content: { subject: voiceRef(), verb: 'lie', time: 'past' } });
+    }
+    sim.record('found-out', c, text + (lied ? sourceText(sim, wrong.source) : ''), { object: source.index });
+    say(sim, c, thoughts, { here });
+  }
 }
 
 /** The character opens a store of food and sees whether there is any. */
@@ -134,6 +179,8 @@ function misled(sim: Sim, c: Character, wrong: Belief, text: string, clause: Cla
     const relation = c.relations[by];
     if (relation) relation.trust = Math.max(0, relation.trust - MISLED_TRUST);
   }
+  // The Voice caught out is taken at its word less the next time (section 9.4).
+  if (wrong.source.kind === 'voice') c.voiceTrust = Math.max(0, c.voiceTrust - VOICE_CAUGHT);
   const memory: Memory = { tick: sim.tick, what: 'misled', actor: by, target: c.id, where: roomIdOf(sim, c), weight: -25, source: 'own', clause, text };
   if (wrong.source.kind === 'voice') memory.by = 'voice';
   remember(c.recall, memory, c.id);
@@ -295,6 +342,7 @@ export function meet(sim: Sim, c: Character, other: Character): void {
     // The first cold shoulder is worth telling of; the ones after it are more of the same.
     sim.record(about.grievance.shown ? 'greeted' : 'snubbed', c, `${a} gave ${b} the cold shoulder.`, { person: other.id, thought });
     about.grievance.shown = true;
+    greet(sim, c, other, true);
     // Those with a short fuse have it out there and then.
     const hot = about.word === 'hostile' || c.personality.calm < 40;
     const spent = c.moodlets.some((m) => m.id === `row-${other.id}` || m.id === 'meltdown');
@@ -317,6 +365,9 @@ export function meet(sim: Sim, c: Character, other: Character): void {
     react(sim, c, '🙏', 2);
     react(sim, other, '😊', 2);
     sim.record('thanked', c, `${a} thanked ${b}.`, { person: other.id });
+    const thanks: Thought = { act: 'Thank', tone: 'warm', content: { subject: person(c.id), verb: 'thank', object: person(other.id) } };
+    if (kindness.clause) thanks.reason = kindness.clause;
+    say(sim, c, [thanks], { to: other });
     return;
   }
 
@@ -335,6 +386,7 @@ export function meet(sim: Sim, c: Character, other: Character): void {
     addMoodlet(sim, c, { id: 'glad', label: `was glad to see ${b}`, value: 3, hours: 1 });
     react(sim, c, '😊');
     sim.record('greeted', c, `${a} was glad to see ${b}.`, { person: other.id });
+    greet(sim, c, other, false);
   } else if (about.word === 'cold' || about.word === 'hostile') {
     react(sim, c, '😒');
     sim.record('greeted', c, `${a} was not pleased to see ${b}.`, { person: other.id });
@@ -377,6 +429,7 @@ export function fearOf(sim: Sim, c: Character, object: WorldObject, action: Acti
 export function faceFear(sim: Sim, c: Character, fear: Fear, paid: boolean): void {
   fear.faced++;
   react(sim, c, '😨', 3);
+  say(sim, c, [{ act: 'Complain', tone: 'afraid', content: { subject: person(c.id), verb: 'feel', object: thing('fear'), amount: 80 } }]);
   if (fear.faced >= FEAR_FADES_AFTER) {
     c.fears = c.fears.filter((f) => f !== fear);
     addMoodlet(sim, c, { id: `brave-${fear.id}`, label: `got over the fear of ${fear.label}`, value: 8, hours: 72 });

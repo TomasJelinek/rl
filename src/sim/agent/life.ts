@@ -1,9 +1,10 @@
-import { TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
+import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { fill, lowerFirst, the } from '../core/text.ts';
 import { distanceMap, planRoute } from '../path/astar.ts';
 import type { Sim } from '../sim.ts';
 import { sameTile, type Room, type TilePos, type WorldObject } from '../world/types.ts';
 import {
+  CHAT,
   FETCH,
   CLEAN,
   COLLAPSE,
@@ -23,11 +24,14 @@ import {
 } from './actions.ts';
 import { tileOf, type Character, type MeltdownStyle, type Option, type Task } from './character.ts';
 import { companions } from './company.ts';
-import { bathroomTaken, chainEffects, choose, dirtLimit, funFactor, inBedtime, isFree, placesNeeded, weigh } from './decide.ts';
+import { bathroomTaken, chainEffects, choose, dirtLimit, funFactor, inBedtime, isFree, placesNeeded, suits, weigh } from './decide.ts';
 import { STRESS_AFTER_MELTDOWN, addShame, addStress, meltdownStyle, meltdownTicks, react, updateFeelings, witnesses } from './feelings.ts';
 import { afterEating, afterExertion, fallSick, rollMishap, sickRate, updateHealth } from './health.ts';
 import { CRITICAL, NEEDS, NEED_INFO, RECOVERED, clampNeed, decayPerTick, type Need } from './needs.ts';
-import { experience, faceFear, fearOf, foodSource, letDown, lookInside, progressWish, see, thinksBroken, updateMind } from '../mind/mind.ts';
+import { SEEN, believed, learn, subjectOfObject } from '../mind/beliefs.ts';
+import { experience, faceFear, fearOf, foodSource, letDown, lookForItems, lookInside, progressWish, see, thinksBroken, updateMind } from '../mind/mind.ts';
+import { closeTalk, homeworkExpected, hurry, mutter, owesHomework, talkOf, updateDeals } from '../talk/conversation.ts';
+import { hearers, homeworkSubject, speak } from '../talk/speech.ts';
 import { bond, continueSocial, finishSocial, startSocial } from './social.ts';
 import { QUIET, startWalk, stopWalking } from './walk.ts';
 
@@ -51,6 +55,8 @@ const PATIENCE_ORDERED = 45;
 const FORGETS_LOCK = 0.1;
 const FORGETS_LOCK_CARELESS = 0.4;
 const BARGES_IN = 0.6;
+/** Nobody asks leave for the same thing again sooner than this. */
+const ASK_AGAIN = 2 * TICKS_PER_GAME_HOUR;
 const MELTDOWN_TEXT = {
   rage: 'has had enough and is in a rage',
   hide: 'has had enough and wants to be left alone',
@@ -154,6 +160,11 @@ export function updateLife(sim: Sim, c: Character): void {
       const seen = witnesses(sim, c);
       if (seen.length > 0) caught(sim, c, seen[0]!);
     }
+    // What was said has been read; what was agreed or promised is off their mind once its time is up.
+    if (c.saying && c.saying.until <= tick) c.saying = null;
+    if (c.intent && c.intent.until <= tick) c.intent = null;
+    if (c.errands.length > 0) c.errands = c.errands.filter((e) => e.until > tick && believed(c.beliefs, `object:${e.object}`, 'works', tick) !== 'yes');
+    mutter(sim, c);
     if (tick % TICKS_PER_GAME_HOUR === 0) {
       for (const key of Object.keys(c.recent)) {
         c.recent[key] = c.recent[key]! * RECENT_FADE;
@@ -250,6 +261,15 @@ function decide(sim: Sim, c: Character): void {
   const alarmed = NEEDS.some((need) => c.alarms[need]);
   if (c.meltdown && !alarmed && meltdownDecide(sim, c)) return;
 
+  // What they said they would do comes first, unless something is pressing.
+  const intent = c.intent;
+  if (intent && !alarmed && !c.meltdown) {
+    c.intent = null;
+    const object = sim.world.objects[intent.object];
+    const action = object ? sim.catalog.find(object.type.id, intent.action) : null;
+    if (object && action && sim.tick < intent.until && suits(sim, c, object, action) && startTask(sim, c, object, action, false, 'said they would')) return;
+  }
+
   let options = weigh(sim, c);
   // A critical need dominates everything: only what helps it is considered,
   // and the best of those is taken without rolling dice (section 5). With
@@ -278,6 +298,7 @@ function decide(sim: Sim, c: Character): void {
   if (pick && pick.object !== null) {
     const object = sim.world.objects[pick.object]!;
     const action = sim.catalog.find(object.type.id, pick.action)!;
+    if (askLeave(sim, c, object, action)) return;
     if (startTask(sim, c, object, action, false, pick.why)) return;
     c.avoid[object.index] = sim.tick + AVOID_TICKS;
     return;
@@ -295,6 +316,45 @@ function decide(sim: Sim, c: Character): void {
   } else {
     c.idleUntil = sim.tick + (5 + sim.rng.int(10)) * TICKS_PER_GAME_MINUTE;
   }
+}
+
+/**
+ * With homework still to do, a child asks a parent before sitting down at a
+ * screen, if one is in earshot (section 8.8). With nobody about, they do not.
+ */
+function askLeave(sim: Sim, c: Character, object: WorldObject, action: ActionDef): boolean {
+  if (!sim.lang || c.stage === 'adult' || action.group !== 'screen' || c.homework !== 'due' || c.forbidden) return false;
+  if (!homeworkExpected(sim) || owesHomework(sim, c) || sim.tick - c.askedAt < ASK_AGAIN) return false;
+  const fit = (o: Character): boolean => c.relations[o.id]?.role === 'parent' && o.talk === null && !o.meltdown && !o.pose.asleep;
+  // A parent in earshot is asked. For something in a room of their own nobody goes looking for one; for the TV in the living room they do.
+  const near = hearers(sim, c).filter(fit);
+  const anywhere = (sim.world.roomOf(object)?.owners.length ?? 0) === 0 ? sim.characters.filter((o) => o !== c && fit(o) && !near.includes(o)) : [];
+  for (const parent of [...near, ...anywhere]) {
+    c.asking = { object: object.index, action: action.id };
+    if (startSocial(sim, c, parent, CHAT, false, 'wants to ask first')) {
+      c.askedAt = sim.tick;
+      return true;
+    }
+  }
+  c.asking = null;
+  return false;
+}
+
+/** The homework is done: they know it, and so does whoever saw them at it. */
+function finishHomework(sim: Sim, c: Character): void {
+  c.homework = 'done';
+  if (c.forbidden?.group === 'screen') c.forbidden = null;
+  const done = { subject: homeworkSubject(c.id), relation: 'homework', object: 'done', confidence: 100, source: SEEN, tick: sim.tick };
+  learn(c.beliefs, { ...done }, sim.tick);
+  for (const other of witnesses(sim, c)) learn(other.beliefs, { ...done }, sim.tick);
+  sim.record('homework', c, `${c.name} did the homework.`, {});
+  // A promise kept is kept now, not at the next full hour.
+  updateDeals(sim);
+}
+
+/** The tick of the next 06:00. */
+function nextMorning(sim: Sim): number {
+  return (Math.floor(sim.tick / TICKS_PER_DAY) + 1) * TICKS_PER_DAY;
 }
 
 // ---------------------------------------------------------------------------
@@ -461,6 +521,9 @@ function continueWaiting(sim: Sim, c: Character, task: Task): void {
     return;
   }
 
+  // Bursting, with someone taking their time in there.
+  if (room.user !== null && room.user !== c.id && (c.alarms.bladder || c.alarms.bowel)) hurry(sim, c, sim.characters[room.user]!);
+
   if ((room.user === null || room.user === c.id) && room.queue[0] === c.id) {
     // Their turn.
     const { commanded, why } = task;
@@ -583,6 +646,20 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
       return;
     }
     if (action.takes) source.stock -= amount;
+  }
+  if (object.type.stock) lookForItems(sim, c, object);
+  if (action.item) {
+    if ((object.items[action.item] ?? 0) < 1) {
+      endTask(sim, c, false);
+      return;
+    }
+    object.items[action.item]!--;
+    // The last one: whoever takes it knows there is none left, and so does anyone watching.
+    if (object.items[action.item]! <= 0) {
+      for (const who of [c, ...witnesses(sim, c)]) {
+        learn(who.beliefs, { subject: subjectOfObject(object.index), relation: `has:${action.item}`, object: 'no', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
+      }
+    }
   }
   const fear = fearOf(sim, c, object, action);
   if (fear) faceFear(sim, c, fear, task.dreaded === true);
@@ -722,6 +799,10 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     }
   }
   if (task.person !== null) {
+    // Whoever started a conversation ends it by turning away.
+    const talk = talkOf(sim, c);
+    if (talk && talk.a === c.id) closeTalk(sim, talk);
+    c.asking = null;
     if (finished) finishSocial(sim, c, sim.characters[task.person]!, action);
     return;
   }
@@ -744,6 +825,8 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     if (!rollMishap(sim, c, object, 'shock')) {
       object.broken = false;
       see(sim, c, object);
+      c.errands = c.errands.filter((e) => e.object !== object.index);
+      for (const deal of sim.deals) if (deal.what === 'repair' && deal.object === object.index && deal.by === c.id) deal.done = true;
       sim.record('repaired', c, `${c.name} repaired ${the(object.type.name)}.`, { object: object.index });
     }
   } else {
@@ -770,6 +853,19 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     if (action.alcohol) c.drinks++;
     if (action.active) afterExertion(sim, c);
     if (action.hobby) progressWish(sim, c, action, task.totalTicks / TICKS_PER_GAME_HOUR);
+    if (action.duty === 'homework') finishHomework(sim, c);
+    // The hour at the screen they bargained for is up: now for their side of it.
+    if (action.group === 'screen' && owesHomework(sim, c)) c.forbidden = { group: 'screen', until: nextMorning(sim) };
+    if (action.leaves) {
+      // What is left over is put away: into a store in the same room, or on the same floor, or any.
+      const stores = world.objects.filter((o) => o.type.id === action.leaves!.type);
+      const store = stores.find(inRoom) ?? stores.find((o) => o.level === object.level) ?? stores[0];
+      if (store) {
+        const item = action.leaves.item;
+        store.items[item] = Math.min(6, (store.items[item] ?? 0) + action.leaves.amount);
+        learn(c.beliefs, { subject: `object:${store.index}`, relation: `has:${item}`, object: 'yes', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
+      }
+    }
     if (action.group === 'meal') {
       // Meals are better together (section 4.9).
       const table = companions(sim, c, object, 'meal').filter((o) => o.task?.phase === 'doing');
@@ -903,6 +999,10 @@ export function beginMeltdown(sim: Sim, c: Character): void {
   c.idleUntil = sim.tick;
   react(sim, c, MELTDOWN_ICON[style], 5);
   sim.record('meltdown', c, `${c.name} ${MELTDOWN_TEXT[style]}.`, {});
+  if (sim.lang) {
+    const tone = style === 'cry' ? 'sad' : 'angry';
+    speak(sim, c, [{ act: 'Complain', kind: 'enough', tone, content: { subject: { kind: 'person', id: c.id }, verb: 'feel', object: { kind: 'thing', id: 'stress' }, amount: 100 } }]);
+  }
   for (const other of witnesses(sim, c)) addStress(sim, other, 5);
 }
 

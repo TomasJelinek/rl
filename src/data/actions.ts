@@ -12,6 +12,8 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   // --- Kitchen -------------------------------------------------------------
   fridge: [
     { id: 'snack', label: 'Have a snack', doing: 'having a snack', icon: '🍴', minutes: 4, effects: { hunger: 24, bowel: -5 }, food: 'snack', group: 'meal', takes: { from: 'fridge', amount: 1 } },
+    // Only for those who believe there is some left (section 7): the rest of a cake someone baked.
+    { id: 'cake', label: 'Have a slice of cake', doing: 'eating a slice of cake', icon: '🍰', minutes: 5, effects: { hunger: 22, fun: 10, bowel: -4 }, food: 'cake', group: 'meal', item: 'cake', moodlet: { id: 'cake', label: 'had home-made cake', value: 7, hours: 3 } },
     { id: 'juice', label: 'Drink some juice', doing: 'drinking juice', icon: '🥤', minutes: 3, effects: { thirst: 45, bladder: -12 }, alone: { doing: 'drinking straight from the carton', icon: '🧃' } },
   ],
   stove: [
@@ -43,6 +45,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
       effects: { fun: 6 },
       dirt: 12,
       then: { type: 'chair', action: 'eat-cake' },
+      leaves: { type: 'fridge', item: 'cake', amount: 3 },
     },
   ],
   microwave: [
@@ -286,7 +289,8 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
     { id: 'change', label: 'Change clothes', doing: 'changing clothes', icon: '👕', minutes: 5, effects: { hygiene: 8 }, when: { hygiene: 70 } },
   ],
   computer_desk: [
-    { id: 'play', label: 'Play on the computer', doing: 'playing on the computer', icon: '🖥️', minutes: 60, effects: { fun: 45, energy: -3 }, hobby: 'games', alone: { doing: 'playing on the computer and picking their nose', icon: '👃' } },
+    { id: 'play', label: 'Play on the computer', doing: 'playing on the computer', icon: '🖥️', minutes: 60, effects: { fun: 45, energy: -3 }, hobby: 'games', group: 'screen', alone: { doing: 'playing on the computer and picking their nose', icon: '👃' } },
+    { id: 'homework', label: 'Do homework', doing: 'doing homework', icon: '📚', minutes: 45, effects: { fun: -6, energy: -3 }, duty: 'homework' },
     { id: 'chat', label: 'Chat online', doing: 'chatting online', icon: '💬', minutes: 30, effects: { social: 28, fun: 6 }, stages: ['adult', 'teen'] },
   ],
   guitar: [

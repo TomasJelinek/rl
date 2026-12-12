@@ -1,12 +1,12 @@
 import type { ActionCatalog, ActionDef } from '../agent/actions.ts';
 import type { Character } from '../agent/character.ts';
-import { appeal, chainEffects } from '../agent/decide.ts';
+import { appeal, chainEffects, suits } from '../agent/decide.ts';
 import { NEEDS, NEED_INFO, type Need } from '../agent/needs.ts';
 import { fill, lowerFirst, the } from '../core/text.ts';
 import type { Sim } from '../sim.ts';
 import type { ObjectTypeDef, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { foodSource, thinksBroken, thinksEmpty } from './mind.ts';
+import { foodSource, thinksBroken, thinksEmpty, thinksHas } from './mind.ts';
 import { objectRef, person, roomRef, thing, type Clause } from './thought.ts';
 
 /**
@@ -119,6 +119,8 @@ export interface Reasoning {
   text: string;
   /** The ways they thought of and dropped, with why: "the fridge is empty". */
   ruledOut: string[];
+  /** The same as thoughts, so that they can be said: the real cause of a complaint. */
+  blocked: Clause[];
 }
 
 /**
@@ -128,9 +130,10 @@ export interface Reasoning {
  * finds another way. It explains a decision; the deciding itself weighs every
  * option with the same beliefs.
  */
-export function reason(sim: Sim, c: Character, need: Need): Reasoning {
+export function reason(sim: Sim, c: Character, need: Need, who: Character = c): Reasoning {
   const { world, catalog, concepts, tick } = sim;
   const ruledOut: string[] = [];
+  const blocked: Clause[] = [];
   let best: { object: WorldObject; action: ActionDef; score: number } | null = null;
   for (const activity of concepts.to('fixes', need)) {
     for (const typeId of concepts.to('allows', activity)) {
@@ -139,17 +142,21 @@ export function reason(sim: Sim, c: Character, need: Need): Reasoning {
       for (const object of world.objects) {
         if (object.type.id !== typeId) continue;
         const name = the(object.type.name);
+        // Advice is for the one advised: nothing they are too young for, and nobody else's bed.
+        if (who !== c && !suits(sim, who, object, action)) continue;
+        // What nobody has told them is there, they do not think of.
+        if (action.item && !thinksHas(c, object, action.item, tick)) continue;
         if (thinksBroken(c, object, tick)) {
-          add(ruledOut, `${name} is broken`);
+          if (add(ruledOut, `${name} is broken`)) blocked.push({ subject: objectRef(object.type.id, object.index), verb: 'be', object: thing('broken') });
           continue;
         }
         const source = foodSource(sim, object, action);
         if (source && thinksEmpty(c, source, tick)) {
-          add(ruledOut, `${the(source.type.name)} is empty`);
+          if (add(ruledOut, `${the(source.type.name)} is empty`)) blocked.push({ subject: objectRef(source.type.id, source.index), verb: 'be', object: thing('empty') });
           continue;
         }
         // What they would not think of just now (too early, not pressing enough) still counts as a way, only a poor one.
-        const score = appeal(sim, c, object, action)?.score ?? -1;
+        const score = appeal(sim, who, object, action)?.score ?? -1;
         if (!best || score > best.score) best = { object, action, score };
       }
     }
@@ -157,7 +164,7 @@ export function reason(sim: Sim, c: Character, need: Need): Reasoning {
 
   const low = NEED_INFO[need].low;
   const chain: Clause[] = [{ subject: person(c.id), verb: 'feel', object: thing(need), amount: c.needs[need] }];
-  if (!best) return { need, object: null, action: null, chain, text: `${low} → no idea what to do about it`, ruledOut };
+  if (!best) return { need, object: null, action: null, chain, text: `${low} → no idea what to do about it`, ruledOut, blocked };
 
   const { object, action } = best;
   const self = objectRef(object.type.id, object.index);
@@ -174,9 +181,12 @@ export function reason(sim: Sim, c: Character, need: Need): Reasoning {
     chain.push({ subject: self, verb: 'be-in', object: roomRef(room.id) });
     parts.push(`${the(object.type.name)} is in ${the(lowerFirst(room.name))}`);
   }
-  return { need, object, action, chain, text: parts.join(' → '), ruledOut };
+  return { need, object, action, chain, text: parts.join(' → '), ruledOut, blocked };
 }
 
-function add(list: string[], item: string): void {
-  if (!list.includes(item)) list.push(item);
+/** Adds an item once. Returns whether it was new. */
+function add(list: string[], item: string): boolean {
+  if (list.includes(item)) return false;
+  list.push(item);
+  return true;
 }

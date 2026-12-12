@@ -8,6 +8,7 @@
  */
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { TICKS_PER_DAY, dateAtTick, formatClock } from '../src/sim/core/calendar.ts';
@@ -24,7 +25,7 @@ const seed = arg('seed', 1);
 const showWalking = process.argv.includes('--walk');
 const WALKING = new Set(['set-out', 'arrived', 'door-opened', 'door-closed']);
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN });
 
 let printed = 0;
 let lastDay = 0;

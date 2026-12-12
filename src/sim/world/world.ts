@@ -527,6 +527,7 @@ export class World {
         dirt: 0,
         broken: false,
         stock: type!.stock ?? 0,
+        items: {},
       };
       const li = this.li(data.level);
       this.forRect(obj, what, (x, y) => {

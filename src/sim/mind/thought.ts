@@ -11,13 +11,17 @@ export type Ref =
   /** An object of a type; `index` picks out one particular object. */
   | { kind: 'object'; type: string; index?: number }
   | { kind: 'room'; id: string }
-  /** Any other concept: a food, a need, a state, an activity ("cake", "hunger", "broken", "sleep"). */
+  /**
+   * Any other concept: a food, a need, a state ("cake", "hunger", "broken"),
+   * an activity as `type.action` ("tv.watch"), or `vp:` and a verb phrase
+   * taken from the data as it stands ("vp:beat the final boss").
+   */
   | { kind: 'thing'; id: string }
   /** The Voice: the player. */
   | { kind: 'voice' };
 
 export type Mode = 'is' | 'is-not' | 'wants' | 'can' | 'cannot' | 'must' | 'might';
-export type Time = 'past' | 'now' | 'future' | 'usually';
+export type Time = 'past' | 'now' | 'future' | 'usually' | 'perfect';
 
 /** Who does what to whom, with what, where and when. */
 export interface Clause {
@@ -28,8 +32,12 @@ export interface Clause {
   where?: Ref;
   mode?: Mode;
   time?: Time;
-  /** A number behind a word on a scale: Hunger 88 is "starving". */
+  /** A number behind a word on a scale: Hunger 88 is "starving". Always "how much", 0–100: the bigger, the stronger the word. */
   amount?: number;
+  /** When and how, as time words of the lexicon: "last-week", "again", "first", "later", "for-an-hour", "too". */
+  how?: string[];
+  /** Together with whom. */
+  with?: Ref;
 }
 
 export type Act =
@@ -57,7 +65,7 @@ export type Act =
   | 'Farewell';
 
 export type Link = 'because' | 'but' | 'and' | 'so' | 'if';
-export type Tone = 'neutral' | 'warm' | 'irritated' | 'angry' | 'sad' | 'playful' | 'cold' | 'ashamed' | 'excited';
+export type Tone = 'neutral' | 'warm' | 'irritated' | 'angry' | 'sad' | 'playful' | 'cold' | 'ashamed' | 'excited' | 'afraid';
 
 export interface Thought {
   act: Act;
@@ -70,6 +78,12 @@ export interface Thought {
   report?: { by: Ref; verb: 'think' | 'say' | 'see' };
   /** Who it is said to, if anyone. */
   to?: Ref;
+  /**
+   * What sort of thing it is within its act, for choosing a sentence pattern:
+   * an Ask can be "how" (are you), "doing", "why", "word"; a Request can ask
+   * "permission" or a "favour". Not part of the meaning the listener takes in.
+   */
+  kind?: string;
 }
 
 export function person(id: number): Ref {
@@ -82,6 +96,11 @@ export function objectRef(type: string, index?: number): Ref {
 
 export function roomRef(id: string): Ref {
   return { kind: 'room', id };
+}
+
+/** The Voice: the player. */
+export function voiceRef(): Ref {
+  return { kind: 'voice' };
 }
 
 export function thing(id: string): Ref {

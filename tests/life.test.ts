@@ -618,7 +618,9 @@ describe('the action catalog', () => {
       expect(ids).toContain('look');
       expect(ids).toContain('kick');
     }
-    expect(sim.catalog.own('fridge').length).toBe(2);
+    expect(sim.catalog.own('fridge').length).toBe(3);
+    // The slice of cake is only on offer while there is cake.
+    expect(sim.catalog.menu(find(sim, 'fridge')).map((m) => m.action.id)).toEqual(['snack', 'juice', 'look', 'kick']);
     // Second stages are not offered in the menu.
     expect(sim.catalog.menu(find(sim, 'chair')).map((m) => m.action.id)).toEqual(['sit', 'look', 'kick']);
   });

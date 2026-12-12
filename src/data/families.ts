@@ -8,6 +8,7 @@ export const NOVAKS: readonly PersonDef[] = [
   {
     name: 'Viktor',
     surname: 'Novak',
+    sex: 'm',
     age: 42,
     job: 'Car mechanic',
     bedType: 'double_bed',
@@ -28,12 +29,15 @@ export const NOVAKS: readonly PersonDef[] = [
       { hobby: 'tinkering', label: 'get the old radio working', hours: 4 },
       { hobby: 'rocketry', label: 'launch a rocket that works', hours: 30, lasting: true },
     ],
+    // A man of few words, most of them about engines.
+    speech: { register: 'rough', pet: ['proper', 'Right'], catchphrase: 'It only needs a new gasket', catchWhen: ['repair', 'tinkering', 'rocketry'], pitch: 150 },
     // Monday, 06:00: just out of bed.
     needs: { hunger: 45, thirst: 50, bladder: 30, bowel: 55, energy: 94, hygiene: 55, fun: 60, social: 62 },
   },
   {
     name: 'Hana',
     surname: 'Novak',
+    sex: 'f',
     age: 40,
     job: 'Nurse',
     bedType: 'double_bed',
@@ -48,6 +52,8 @@ export const NOVAKS: readonly PersonDef[] = [
     likes: ['meal', 'cake'],
     hates: ['bin'],
     skills: { cooking: 7, handiness: 3 },
+    // Warm, quick, and always one step ahead of the mess.
+    speech: { pet: ['lovely', 'sweetie'], catchphrase: 'Chop chop', catchWhen: ['hurry'], pitch: 262 },
     family: { Viktor: 'spouse', Ema: 'child', Tom: 'child' },
     fears: [{ id: 'filthy-kitchen', label: 'a filthy kitchen', room: 'kitchen', filthy: true }],
     wishes: [
@@ -61,6 +67,7 @@ export const NOVAKS: readonly PersonDef[] = [
   {
     name: 'Ema',
     surname: 'Novak',
+    sex: 'f',
     age: 15,
     job: 'Schoolgirl',
     bedType: 'bed',
@@ -76,6 +83,7 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['meal'],
     skills: { cooking: 2, handiness: 2 },
     family: { Viktor: 'parent', Hana: 'parent', Tom: 'sibling' },
+    speech: { pet: ['literally', 'whatever'], catchphrase: 'I am not even joking', catchWhen: ['insist'], pitch: 330 },
     // Her fear, the school report being read, comes with school (step 9).
     wishes: [
       { hobby: 'games', label: 'beat the final boss', hours: 5 },
@@ -86,6 +94,7 @@ export const NOVAKS: readonly PersonDef[] = [
   {
     name: 'Tom',
     surname: 'Novak',
+    sex: 'm',
     age: 8,
     job: 'Schoolboy',
     bedType: 'bed',
@@ -101,6 +110,7 @@ export const NOVAKS: readonly PersonDef[] = [
     hates: ['leftovers'],
     skills: { cooking: 0, handiness: 1 },
     family: { Viktor: 'parent', Hana: 'parent', Ema: 'sibling' },
+    speech: { pet: ['awesome', 'super'], catchphrase: 'Ghost hunters never give up', catchWhen: ['ghosts'], pitch: 466 },
     // He hunts ghosts down there by day, and will not set foot in it after dark.
     fears: [{ id: 'cellar-night', label: 'the cellar at night', room: 'cellar', night: true }],
     wishes: [

@@ -4,7 +4,8 @@ import { distanceMap } from '../path/astar.ts';
 import type { Sim } from '../sim.ts';
 import type { Room, TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
-import { FEAR_FACTOR, fearOf, foodSource, thinksBroken, thinksEmpty, wishFor } from '../mind/mind.ts';
+import { FEAR_FACTOR, fearOf, foodSource, thinksBroken, thinksEmpty, thinksHas, wishFor } from '../mind/mind.ts';
+import { hasNews, owesHomework } from '../talk/conversation.ts';
 import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, SOCIAL_ACTIONS, SORRY, type ActionCatalog, type ActionDef } from './actions.ts';
 import { bedHours, energyState, hasQuirk, tileOf, type Character, type Option } from './character.ts';
 import { companyFactor } from './company.ts';
@@ -23,6 +24,12 @@ const BEDTIME_BONUS = 25;
 const EXHAUSTED = 25;
 const OTHER_BED_FACTOR = 0.4;
 const REPAIR_SCORE = 13;
+/** What they said they would mend is on their mind. */
+const ERRAND_BONUS = 8;
+/** What they have been told to leave alone tempts them much less, but still tempts. */
+const FORBIDDEN_FACTOR = 0.12;
+/** Something to tell is a reason to go and talk (section 8.4). */
+const NEWS_BONUS = 4;
 /** Spouses who stand this badly with each other do not share a bed tonight (section 4.9). */
 const QUARREL = 10;
 /** Someone ill takes to their bed by day, but only while there is sleep left in them. */
@@ -194,6 +201,21 @@ function nearest(world: World, dist: Float64Array, tiles: readonly TilePos[]): n
  * never think of it by themselves. Used for choosing, and to tell whether an
  * order goes against the grain.
  */
+/**
+ * Whether something is for this person at all: their age, their own bed and
+ * not someone else's room. Not whether they feel like it just now.
+ */
+export function suits(sim: Sim, c: Character, object: WorldObject, action: ActionDef): boolean {
+  if (action === REPAIR) return c.stage !== 'child';
+  if (action.duty === 'homework') return c.stage !== 'adult';
+  if (action.hidden || action.autonomous === false) return false;
+  if (action.stages && !action.stages.includes(c.stage)) return false;
+  if (action.cleans && c.stage === 'child') return false;
+  if (action.sleep && c.bed !== null && object.index !== c.bed && (action.until !== undefined || /bed$/.test(object.type.id))) return false;
+  const owners = sim.world.roomOf(object)?.owners ?? [];
+  return owners.length === 0 || owners.includes(c.name);
+}
+
 export function appeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
   const { world, catalog, tick } = sim;
   if (action === REPAIR) {
@@ -203,12 +225,21 @@ export function appeal(sim: Sim, c: Character, object: WorldObject, action: Acti
     // A house with no working toilet is an emergency: the last one cannot wait.
     const isToilet = catalog.own(object.type.id).some((a) => (a.effects.bladder ?? 0) > 0);
     const lastOne = isToilet && !world.objects.some((o) => o.type.id === object.type.id && !o.broken);
-    const score = REPAIR_SCORE * skill * (c.stage === 'teen' ? 0.5 : 1) + (lastOne ? 12 : 0);
-    return { score, why: lastOne ? 'nothing else works' : 'it is broken' };
+    const promised = c.errands.some((e) => e.object === object.index);
+    const score = REPAIR_SCORE * skill * (c.stage === 'teen' ? 0.5 : 1) + (lastOne ? 12 : 0) + (promised ? ERRAND_BONUS : 0);
+    return { score, why: lastOne ? 'nothing else works' : promised ? 'said they would' : 'it is broken' };
   }
   if (action === CLEAN) {
     if (object.dirt < dirtLimit(c)) return null;
     return { score: (5 + object.dirt * 0.08) * tidiness(c), why: 'it is filthy' };
+  }
+  if (action.duty === 'homework') {
+    // A duty that is due (section 5): the strong-willed get on with it, the others need a push.
+    if (c.homework !== 'due' || inBedtime(c, tick)) return null;
+    let score = c.attributes.willpower * 1.1 - 1;
+    if (owesHomework(sim, c)) score += 12;
+    if (c.forbidden) score += 6;
+    return { score, why: owesHomework(sim, c) ? 'promised to' : 'homework is due' };
   }
   if (action.hidden || action.autonomous === false) return null;
   if (action.stages && !action.stages.includes(c.stage)) return null;
@@ -287,6 +318,7 @@ export function appeal(sim: Sim, c: Character, object: WorldObject, action: Acti
     why = `wants to ${wish.label}`;
   }
   if (fearOf(sim, c, object, action)) score *= FEAR_FACTOR;
+  if (c.forbidden && action.group === c.forbidden.group && tick < c.forbidden.until) score *= FORBIDDEN_FACTOR;
   return { score, why };
 }
 
@@ -372,6 +404,8 @@ export function weigh(sim: Sim, c: Character): Option[] {
         const source = foodSource(sim, object, action);
         if (!source || thinksEmpty(c, source, tick)) continue;
       }
+      // Nobody goes for a cake they have not heard of.
+      if (action.item && !thinksHas(c, object, action.item, tick)) continue;
       const wanted = appeal(sim, c, object, action);
       if (wanted) add(object, action, wanted.score, wanted.why, d, waitScore, waitMinutes);
     }
@@ -415,7 +449,8 @@ export function socialAppeal(sim: Sim, c: Character, other: Character, action: A
     if (other.meltdown) return null;
     const { score } = needScore(c, action, stale);
     const warmth = Math.max(0.2, 0.7 + affinity / 150);
-    return { score: score * warmth * (0.6 + c.personality.extraversion / 125) * shy * stale, why: NEED_INFO.social.low };
+    const news = hasNews(sim, c, other);
+    return { score: score * warmth * (0.6 + c.personality.extraversion / 125) * shy * stale + (news ? NEWS_BONUS * stale : 0), why: news ? 'has something to tell' : NEED_INFO.social.low };
   }
   if (action === HUG) {
     if (affinity < 35 || other.meltdown?.style === 'rage') return null;

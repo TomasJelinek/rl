@@ -242,7 +242,9 @@ describe('the bathroom', () => {
     hana.task!.ticksLeft = 3 * HOUR;
     hana.task!.totalTicks = 3 * HOUR;
     sim.autonomy = true;
-    for (const c of sim.characters) if (c !== ema) c.idleUntil = 10 * HOUR;
+    // In the middle of the morning, when nobody thinks of going back to bed.
+    sim.tick = 4 * HOUR;
+    for (const c of sim.characters) if (c !== ema) c.idleUntil = 14 * HOUR;
     ema.needs.bladder = 28;
     // The only other toilet is out of order.
     find(sim, 'toilet', 0).broken = true;

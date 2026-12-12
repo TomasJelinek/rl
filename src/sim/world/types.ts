@@ -221,6 +221,8 @@ export interface WorldObject {
   broken: boolean;
   /** Portions of food left in it (a fridge). */
   stock: number;
+  /** Particular things kept in it, by name and number: slices of a cake someone baked. */
+  items: Record<string, number>;
 }
 
 export type EdgeKind = 'open' | 'wall' | 'fence' | 'door';

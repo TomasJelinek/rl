@@ -1,5 +1,6 @@
 import { ADVERTS } from './data/actions.ts';
 import { NOVAKS } from './data/families.ts';
+import { EN } from './data/lang/en.ts';
 import { NOVAK_HOUSE } from './data/maps/novak-house.ts';
 import { OBJECT_TYPES } from './data/objects.ts';
 import { GameView, type Pick } from './render/view.ts';
@@ -15,13 +16,16 @@ import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
 import { Menu, type MenuSection } from './ui/menu.ts';
 import { Overlays } from './ui/overlays.ts';
+import { Voices } from './ui/voice.ts';
 import './ui/style.css';
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed: 1 });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed: 1, language: EN });
 const ticker = new Ticker();
 const view = new GameView(document.getElementById('view')!, sim.world);
 const ui = document.getElementById('ui')!;
-const overlays = new Overlays(ui, sim, view);
+const overlays = new Overlays(ui, sim, view, () => ticker.effectiveSpeed);
+// Speech is heard only where it can be seen and read: on the floor in view, at 1x.
+const voices = new Voices(sim, (speaker) => ticker.effectiveSpeed === 1 && speaker.level === view.level);
 const chronicle = new ChroniclePanel(ui, sim, show);
 const hud = new Hud(ui, sim, view, ticker, {
   pick: show,
@@ -98,6 +102,8 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
     } else {
       sections.push({ items: [{ label: 'Click a person first to give orders', disabled: true }] });
     }
+    // What may be kept in it besides its everyday stock: a cake in the fridge.
+    const stored = object.type.stock ? sim.catalog.itemsOf(object.type.id) : [];
     // Meddling with the thing itself (section 9.8).
     const meddle: MenuSection = { heading: 'Meddle', items: [] };
     if (object.type.breakable) {
@@ -120,12 +126,19 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
         run: () => sim.enqueue({ type: 'set-object', object: object.index, stock: empty ? object.type.stock! : 0 }),
       });
     }
+    for (const item of stored) {
+      const there = (object.items[item] ?? 0) > 0;
+      meddle.items.push({
+        label: there ? `🫳 Take the ${item} away` : `🫴 Put ${item} in it`,
+        run: () => sim.enqueue({ type: 'set-object', object: object.index, items: { ...object.items, [item]: there ? 0 : 3 } }),
+      });
+    }
     sections.push(meddle);
     // Telling the picked person something about it, true or not (section 9.4).
     if (c && (object.type.breakable || object.type.stock)) {
       const tell: MenuSection = { heading: `Tell ${c.name} that it …`, items: [] };
-      const say = (label: string, relation: 'works' | 'holds', value: boolean): void => {
-        tell.items.push({ label, run: () => sim.enqueue({ type: 'tell', character: c.id, object: object.index, relation, value }) });
+      const say = (label: string, relation: 'works' | 'holds' | 'has', value: boolean, item?: string): void => {
+        tell.items.push({ label, run: () => sim.enqueue({ type: 'tell', character: c.id, object: object.index, relation, value, ...(item ? { item } : {}) }) });
       };
       if (object.type.breakable) {
         say('🗣️ … is broken', 'works', false);
@@ -134,6 +147,10 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
       if (object.type.stock) {
         say('🗣️ … is empty', 'holds', false);
         say('🗣️ … is full', 'holds', true);
+      }
+      for (const item of stored) {
+        say(`🗣️ … has ${item} in it`, 'has', true, item);
+        say(`🗣️ … has no ${item} in it`, 'has', false, item);
       }
       sections.push(tell);
     }
@@ -255,6 +272,10 @@ window.addEventListener('keydown', (event) => {
     case 'N':
       hud.fastNight = !hud.fastNight;
       break;
+    case 'm':
+    case 'M':
+      hud.voices = !hud.voices;
+      break;
     case 'o':
     case 'O':
       view.showPaths = !view.showPaths;
@@ -329,6 +350,8 @@ function frame(now: number): void {
 function draw(dt: number): void {
   view.render(sim, ticker.fraction, dt);
   overlays.update();
+  voices.enabled = hud.voices;
+  voices.update();
   hud.update(dt);
   inspector.update(view.selected);
   chronicle.update();

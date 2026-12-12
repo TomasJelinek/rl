@@ -5,9 +5,11 @@
  *
  *   npm run balance -- --days 7 --seed 1
  *   npm run balance -- --days 7 --seed 1 --chronicle     (every entry, not only the counts)
+ *   npm run balance -- --days 1 --seed 1 --talk          (everything that was said)
  */
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { actionOf } from '../src/sim/agent/life.ts';
@@ -24,8 +26,9 @@ function arg(name: string, fallback: number): number {
 const days = arg('days', 7);
 const seed = arg('seed', 1);
 const showChronicle = process.argv.includes('--chronicle');
+const showTalk = process.argv.includes('--talk');
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN });
 
 interface Report {
   ticksBy: Map<string, number>;
@@ -42,8 +45,22 @@ const reports: Report[] = sim.characters.map(() => {
 });
 
 const total = days * TICKS_PER_DAY;
+const transcript: string[] = [];
+let heard = 0;
+const wordsBy = sim.characters.map(() => 0);
 for (let t = 0; t < total; t++) {
   sim.step();
+  // The log of what was said only keeps the latest: note each thing as it is said.
+  while (heard < sim.saidCount) {
+    const said = sim.said[sim.said.length - (sim.saidCount - heard)];
+    heard++;
+    if (!said) continue;
+    wordsBy[said.speaker]! += 1;
+    if (!showTalk) continue;
+    const date = dateAtTick(said.tick);
+    const to = said.to === null ? '' : ` to ${sim.characters[said.to]!.name}`;
+    transcript.push(`  ${date.weekday.slice(0, 3)} ${formatClock(date)}  ${sim.characters[said.speaker]!.name}${to}: ${said.text}${said.gesture ? ` ${said.gesture}` : ''}`);
+  }
   for (const c of sim.characters) {
     const report = reports[c.id]!;
     const task = c.task;
@@ -80,6 +97,11 @@ const counts = new Map<string, number>();
 for (const entry of sim.chronicle) counts.set(entry.kind, (counts.get(entry.kind) ?? 0) + 1);
 console.log(`  ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ×${n}`).join(', ') || 'nothing'}`);
 console.log(`  Not in the Chronicle: no-route ×${sim.countOf('no-route')}, refused ×${sim.countOf('refused')}, chats ×${sim.countOf('chat')}`);
+console.log(`  Said: ${sim.characters.map((c) => `${c.name} ×${wordsBy[c.id]}`).join(', ')}; deals ×${sim.countOf('deal')}, kept ×${sim.countOf('deal-kept')}, broken ×${sim.countOf('deal-broken')}, leave given ×${sim.countOf('allowed')}, refused ×${sim.countOf('forbade')}, homework ×${sim.countOf('homework')}, words learnt ×${sim.countOf('learnt') + sim.countOf('word')}`);
+if (showTalk) {
+  console.log('\n##### What was said');
+  for (const line of transcript) console.log(line);
+}
 if (showChronicle) {
   for (const entry of sim.chronicle) {
     const date = dateAtTick(entry.tick);

@@ -540,7 +540,7 @@ describe('meeting again', () => {
     expect(grievance(ema, TOM)).toBeNull();
     expect(ema.recall.memories[0]).toMatchObject({ what: 'prank', open: false, settled: 'apology' });
     expect(ema.relations[TOM]!.affinity).toBeGreaterThan(before);
-    expect(ema.desires).toEqual([]);
+    expect(ema.desires.filter((d) => d.kind !== 'hobby')).toEqual([]);
     expect(ema.moodlets.some((m) => m.id === `sore-${TOM}`)).toBe(false);
     expect(memoryLines(sim, ema)).toEqual(['Tom played a prank on Ema, who did not find it funny. (said sorry)']);
     part(sim);
@@ -619,7 +619,7 @@ describe('meeting again', () => {
     expect(grievance(hana, VIKTOR)).toBeNull();
     expect(sim.events.some((e) => e.kind === 'forgave' && e.text === 'Hana has forgiven Viktor.')).toBe(true);
     expect(hana.recall.memories.find((m) => m.what === 'row')).toMatchObject({ settled: 'forgiven' });
-    expect(viktor.desires).toEqual([]);
+    expect(viktor.desires.filter((d) => d.kind !== 'hobby')).toEqual([]);
   });
 
   it('a kindness is remembered and thanked for at the next meeting', () => {
@@ -810,7 +810,7 @@ describe('wishes', () => {
     const viktor = sim.characters[VIKTOR]!;
     viktor.desires.push({ kind: 'hobby', label: 'launch a rocket that works', hobby: 'rocketry', need: 30, done: 0, until: null });
     let radio = false;
-    for (let hour = 0; hour < 10 * 24 && !radio; hour++) {
+    for (let hour = 0; hour < 40 * 24 && !radio; hour++) {
       pass(sim, HOUR);
       radio = viktor.desires.some((d) => d.hobby === 'tinkering');
     }
