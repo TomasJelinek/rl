@@ -1,0 +1,160 @@
+# Household — implementation plan
+
+How to build the game described in [DESIGN.md](DESIGN.md). Section numbers below refer to that document.
+
+## 1. Approach
+
+- **Playable at every step.** Each step ends with something that runs in the browser and can be judged by watching it.
+- **Riskiest first.** Two things decide whether the game works: whether the household is fun to watch untouched, and whether generated speech reads well. Both are tested early, before the systems that depend on them.
+- **Simulation apart from graphics.** The simulation is plain TypeScript with no browser code. It runs in tests and in a text console, so most of the game can be built and tuned without drawing anything.
+- **Data, not code.** Objects, concepts, words, sentence patterns, quirks, maps and families are data files. Adding content should rarely need new code.
+- **Tune with numbers.** Every step ends with a headless run of several game days and a report of how each character spent their time.
+
+Sizes are relative: S is small, M is about three S, L is about three M. No dates are given, because they depend on how many hours go in.
+
+## 2. Project layout
+
+```
+src/
+  sim/              pure TypeScript, deterministic, no DOM
+    core/           clock, calendar, random numbers, events, ids
+    world/          grid, walls, doors, stairs, lots, objects, items
+    path/           A*, reachability, reservations
+    agent/          character state, needs, mood, Stress, decisions, actions
+    mind/           concepts, beliefs, memory, attitudes, desires, dreams
+    talk/           thoughts, realiser, voice profiles, conversation, humour
+    voice/          the player's power: command, tell, ask, promise, praise, tamper
+    story/          Director, Chronicle, album
+    town/           streets, businesses, traffic, coarse simulation
+    save/           serialise, version, migrate
+  data/             objects, concepts, lexicon, patterns, quirks, maps, families
+  render/           Three.js scene, camera, procedural models, animation, pixel pass
+  ui/               top bar, Inspector, bubbles, menus, Voice bar, Chronicle, people list
+  audio/            voice blips
+tests/              unit tests and soak tests
+tools/              text console, data linter, sentence sampler, balance report
+```
+
+## 3. Engineering rules
+
+| Rule | Why |
+|---|---|
+| `sim/` never imports `render/`, `ui/` or `audio/` | The simulation must run headless |
+| The UI reads simulation state and sends commands through one queue | One place where the player touches the world; commands can be recorded and replayed |
+| Fixed tick, seeded random numbers, no wall-clock time in `sim/` | The same seed and the same commands give the same game, so bugs can be reproduced |
+| Decisions run when an action ends or a need turns critical, never every tick | Keeps 30x speed cheap |
+| Data is checked when it loads | A missing word or a bad advert fails at start, not three hours in |
+| Every save carries a version number | Old saves can be migrated |
+
+**Tools built in step 0 and kept alive:**
+
+- **Soak test:** runs N game days with no graphics and fails if a character is stuck for two game hours, a need stays at zero, or the tick rate drops below budget.
+- **Balance report:** per character and day, the hours spent on each activity and the count of notable events.
+- **Text console:** runs the simulation in a terminal and prints the Chronicle and all conversations.
+- **Debug overlays:** paths, reserved objects, and the score table of the selected character.
+- **Data linter and sentence sampler** (from step 5): checks the lexicon and prints hundreds of sample sentences per character.
+
+**Performance budget.** 30x speed means 600 ticks per second. The house (up to 6 characters) must hold 60 frames per second at 30x. The town must hold it with 100 characters, using the coarse simulation for everything off camera.
+
+## 4. Phase A: the house
+
+Phase A is the complete single-house game. Steps 3 and 5 carry the checkpoints that decide whether to continue as designed.
+
+### Step 0. Skeleton (S)
+
+- **Build:** Vite, TypeScript, Three.js and a test runner. The folder layout above. A fixed-tick loop with pause, 1x, 5x and 30x. The calendar. An empty tiled floor under an orthographic camera at the isometric angle, with rotation in 90° steps, zoom and the low-resolution pixel pass. The top bar with weekday, season, year, clock and day count.
+- **Done when:** the page shows the floor and "Monday · Spring · Year 1 · 06:00 · Day 1"; the speed buttons change how fast the clock runs; a headless test advances one game day.
+
+### Step 1. House and walking (M)
+
+- **Build:** the tile grid with walls on tile edges, three floors and stairs. Doors that are open or closed. The Novak house as a map file. Procedural models for every object in section 3. Cut-down walls and the floor switcher. One character model with a walk animation. A* with path straightening. Click to walk, as a debug tool.
+- **Done when:** the character walks from the bed to any object on any floor, opening doors on the way; the path overlay shows the route; unit tests cover blocked routes, stairs and doors.
+
+### Step 2. One living character (M)
+
+- **Build:** the eight needs with decay (4.3). Object adverts. The decision formula (5). Actions with walking, duration, effects and object states (occupied, dirty, broken). Mood and moodlets. Sleep, and the fast night. Thought bubbles. The Inspector's front page. The right-click command menu.
+- **Done when:** left alone for three game days, the character eats, drinks, uses the toilet, washes, sleeps and has fun without getting stuck; the soak test passes; the player can force any object action.
+
+### Spike. Sentences in a console (S)
+
+- **Build:** a throwaway prototype of section 8.1: a thought structure, about 150 words, about 20 patterns, three voice profiles, printed to a terminal.
+- **Done when:** 200 printed sentences have been read. If they are stiff beyond repair, the speech design changes now, while it is cheap.
+
+### Step 3. The family (L)
+
+- **Build:** four characters with signature colour, item and walk (4.11). Attributes, personality, quirks, hobbies and tastes feeding the scores. Reservations, queues and stepping aside. Stress with its table and meltdowns; Shame; energy extremes. Mishaps and sickness. Company preferences (4.9). Affinity and Trust moved by wordless interactions for now: a hug, a row shown as icons. Privacy and the bathroom door. Behaviour when nobody is watching. Dislike of commands feeding Stress.
+- **Done when:** seven unattended game days produce a varied Chronicle (a bathroom queue, a meltdown, a mishap, a sickness) and the balance report shows four clearly different daily patterns; a run of disliked commands ends in a meltdown.
+- **Checkpoint 1: is it fun to watch?** Watch twenty minutes without touching anything. If it is dull, tune here. Speech will not rescue a dull household.
+
+### Step 4. Minds (M)
+
+- **Build:** the concept table. Beliefs gained by seeing, with staleness and correction. Decisions that read beliefs. Memory with weights, lifelong storage and merged counts (4.10). Attitudes. Reactions on meeting again. Desires and fears. The Chronicle storing events as thoughts.
+- **Done when:** a test plants a false belief and the character walks to the empty fridge and corrects it; a character wronged on Monday greets the culprit coldly on Thursday; unit tests cover belief update and memory merging.
+
+### Step 5. Speech (L)
+
+- **Build:** thoughts (8.1). The lexicon, starting near 600 words and growing to 1,500, with meaning, strength and register. Patterns, starting near 60 and growing to 150. The realiser: verb forms, plurals, articles, pronouns. Voice profiles and children's speech (8.3). The conversation engine: goals, topic scoring, the reply table, persuasion and deals, topic drift, groups, eavesdropping, muttering (8.4). Speech bubbles, their collapse to icons at speed, voice blips, the transcript, Chronicle sentences. The data linter and the sentence sampler.
+- **Done when:** the two worked examples of section 8.8 can be reproduced in tests by setting up their states; in a sample of 200 sentences at least 190 are grammatical; no character repeats a sentence within ten game minutes.
+- **Checkpoint 2: does it read well?** Read an evening's transcript. Can each speaker be told apart without the name? Is any of it funny? If not, grow the lexicon and the voices before going on.
+
+### Step 6. Truth, lies and humour (M)
+
+- **Build:** lying, secrets and blackmail, gossip that drifts, investigations, taking sides (8.5). Humour: joke builders, audience and target reactions, sore spots, nicknames, running jokes, pranks (8.6). The Inspector's three tabs.
+- **Done when:** a scripted test runs "Tom breaks the vase unseen → secret → Hana asks around → someone is accused"; a callback joke is generated from a real mishap memory; the third worked example of section 8.8 can be reproduced.
+
+### Step 7. The Voice (M)
+
+- **Build:** the Voice bar: next-word suggestions computed from the patterns, chips, clicking the world to insert, the preview line, history (9.2). Tell, Ask and Promise. Trust in the Voice and each character's memory of the Voice. Replies to the Voice. Appeals. Praise and scold with habits. The tamper menu for object states, fridge contents and hiding things.
+- **Done when:** the planted-lie example plays out from typed input to "The Voice lied!"; an automated test takes thousands of random paths through the suggestions and every finished sentence is understood; a kept and a broken promise move Trust in opposite directions.
+
+### Step 8. Things and access (M)
+
+- **Build:** items with owners, inventories, pockets, cash, lost and found (10.2). Locks and keys, beliefs about where keys are, searching (6.1, 6.2). Access rules, trespass, sneaking, punishments (6.3). Private and shared storage. Small thefts inside the family (13.4).
+- **Done when:** a character without keys ends up locked out and solves it one of four ways; Ema takes the liquor cabinet key while Viktor sleeps; "Give the key to Tom" works from the Voice bar.
+
+### Step 9. A full life (L)
+
+- **Build:** the weekly rhythm (10.1). Jobs and school off the lot, with what the day sent home. Wages, pocket money, bills and groceries. Chores, rituals and house rules. Skills, great days and coping. Dreams, sleep-talking and whispering to sleepers (7.1). The Director and the trouble budget (12). Sibling scuffles and fire that spreads (13.1, 13.5). Challenges. Favourites, alerts, the photo album and the people list. The first-minutes hints. Settings. Save and load. The family editor.
+- **Done when:** a full game week shows weekdays and weekend clearly different; save then load gives an identical state; someone who has never seen the game commands a character and tells a lie within five minutes, unaided.
+
+**End of phase A:** a balance pass, a performance pass and the first release of the house game.
+
+## 5. Phase B: the town
+
+Each step adds to a working game and can be skipped or reordered. Step 10 is the large one, because it turns one lot into a world.
+
+| Step | Size | Build | Done when |
+|---|---|---|---|
+| 10. A street | L | Many lots and the streets between them; pathfinding across both. The coarse simulation for everything off camera. A character generator that enforces "no bland people". A second family and an elder couple in an old house. The pub and the grocery shop with staff, opening hours and closing time. Shopping carried home. A hot-dog stall. Phones, visiting, drink. Introduction cards | Twenty named people; the Novaks shop and go to the pub; a day run in full and the same day run coarse end with similar needs and relationships; 30x holds its frame rate |
+| 11. Getting around | M | Roads with capacity, cars, driving skill, accidents. The bus line and timetable, taxis, bicycles. Dealership, petrol station, garage | A jam forms by itself at 08:00 and clears; arriving late costs something at work |
+| 12. Work and services | L | Workplaces the player can watch: office, factory, market, mall, bank and cash machines, school and nursery, hospital, police station and jail, fire station. Commuting. Careers | The player follows Viktor from his door to his workbench; wages arrive and cash is drawn |
+| 13. Trouble | M | The fight ladder and brawls, chases, shoplifting and robberies, police work, arrest and jail, the fire brigade (13) | A scripted hold-up runs through chase, arrest, jail, release and lost reputation |
+| 14. Going out | M | Music club, theatre, cinema, restaurant, café, park, sports field, pool, fairground, seasonal holidays. Dating | A Friday night visibly moves from pub to club to the walk home |
+| 15. Long-term life | L | Ageing and life stages; pregnancy, birth, names, heredity; babies and toddlers; moving out; frailty, death, mourning, funerals, the graveyard, inheritance, ghosts; pets; obsessions and keepsakes; birthdays; building (14) | With fast ageing, a test run sees a birth, a child growing up, a funeral with speeches built from real memories, and a headstone with an epitaph |
+| 16. A living town | M | Train station and newcomers; flats, designer houses, the crooked house, the retirement home; weather; newspaper and radio; Director events at town scale; population balance | Sixty to a hundred named people at 30x, with the population steady over ten game years |
+
+## 6. Risks
+
+| Risk | How it shows | What the plan does about it |
+|---|---|---|
+| Watching is dull | Twenty minutes pass and nothing is worth telling anyone | Checkpoint 1 at step 3, before speech is built |
+| Speech is stiff or repetitive | Transcripts read like a phrase book | The console spike after step 2; checkpoint 2 at step 5; the lexicon is data and can keep growing |
+| Scope | Phase B alone is larger than phase A | Phase A ships by itself; every step of phase B is optional |
+| Too much happening at once | Fire, fight and robbery in one evening | The trouble budget (12), tuned with the balance report |
+| Speed at town scale | 30x stutters with a hundred people | Event-driven decisions; the coarse simulation; a tick-rate check in the soak test |
+| Tuning | Hundreds of numbers interact | Soak tests and balance reports at every step; data files, so tuning needs no code |
+| Ageing pace | A baby stays a baby for 28 game days at normal ageing, which may drag | Left as a setting; tune stage lengths in step 15 with real play |
+
+## 7. First session
+
+Steps 0 and 1 in order:
+
+1. Create the project and the folder layout; get an empty page building and a test passing.
+2. Write the clock, the calendar and the fixed-tick loop with speed control, and test them headless.
+3. Draw a tiled floor under the isometric camera with rotation, zoom and the pixel pass.
+4. Add the top bar.
+5. Define the map format: tiles, edge walls, doors, stairs, objects.
+6. Write the Novak house in that format and render it with cut-down walls and the floor switcher.
+7. Build the procedural furniture, one function per object.
+8. Write A* with doors and stairs, with tests, and the path overlay.
+9. Add the character model, the walk animation and click-to-walk.
