@@ -4,6 +4,7 @@ import { forReward, isFree, suits } from '../agent/decide.ts';
 import { lowerFirst, the } from '../core/text.ts';
 import { deedText } from '../mind/secrets.ts';
 import type { Sim } from '../sim.ts';
+import { itemName, type Item } from '../things/items.ts';
 import type { WorldObject } from '../world/types.ts';
 
 /**
@@ -20,7 +21,9 @@ export type VoiceToken =
   | { t: 'person'; id: number }
   | { t: 'object'; index: number }
   | { t: 'room'; id: string }
-  | { t: 'item'; id: string };
+  | { t: 'item'; id: string }
+  /** A belonging: a key, a wallet (section 10.2). */
+  | { t: 'thing'; id: number };
 
 export type SentenceKind = 'command' | 'tell' | 'ask' | 'promise';
 
@@ -39,6 +42,7 @@ export type Question =
   | { what: 'hiding' }
   | { what: 'think'; of: number }
   | { what: 'where'; who: number }
+  | { what: 'where-thing'; item: number }
   | { what: 'homework' };
 
 /** What a finished sentence means. */
@@ -47,6 +51,12 @@ export type Meaning =
   | { kind: 'do-to'; target: number; action: string }
   | { kind: 'go'; object?: number; room?: string; person?: number }
   | { kind: 'mock'; target: number }
+  /** Orders about belongings (section 10.2): hand one over, put one away, go and get one. */
+  | { kind: 'give'; item: number; to: number }
+  | { kind: 'put'; item: number; object: number }
+  | { kind: 'fetch'; item: number; take: boolean }
+  /** Where a belonging is, true or not: in a store, or in someone's pocket. */
+  | { kind: 'tell-place'; item: number; object?: number; person?: number }
   | { kind: 'pass-on'; to: number; statement: Statement }
   | { kind: 'tell'; statement: Statement }
   | { kind: 'ask'; question: Question }
@@ -57,7 +67,8 @@ type Slot =
   | { s: 'person'; ok?: (c: Character) => boolean }
   | { s: 'object'; ok: (o: WorldObject) => boolean }
   | { s: 'room' }
-  | { s: 'item'; ids: readonly string[] };
+  | { s: 'item'; ids: readonly string[] }
+  | { s: 'thing'; ok: (item: Item) => boolean };
 
 interface Form {
   kind: SentenceKind;
@@ -176,6 +187,16 @@ function objectAt(tokens: readonly VoiceToken[], at: number): number {
 function personAt(tokens: readonly VoiceToken[], at: number): number {
   const token = tokens[at];
   return token && token.t === 'person' ? token.id : -1;
+}
+
+function thingAt(tokens: readonly VoiceToken[], at: number): number {
+  const token = tokens[at];
+  return token && token.t === 'thing' ? token.id : -1;
+}
+
+/** Whether a belonging is spoken of as more than one: "Where are Tom's sweets?" */
+function many(item: Item): boolean {
+  return item.kind === 'sweets';
 }
 
 /** What can be stated: the forms of a Tell, also used after "Tell Ema that". */
@@ -299,6 +320,36 @@ function formsFor(sim: Sim, listener: Character): Form[] {
     return room && room.t === 'room' ? { kind: 'go', room: room.id } : null;
   });
   command([w('Go'), w('to'), { s: 'person', ok: others }], (tokens) => ({ kind: 'go', person: personAt(tokens, 2) }));
+  // Belongings (section 10.2): what they carry can be given or put away; what they do not, looked for or taken.
+  if (sim.items.length > 0) {
+    const mine = (item: Item): boolean => item.place.at === 'pocket' && item.place.who === listener.id;
+    const notMine = (item: Item): boolean => !mine(item);
+    const holds = (o: WorldObject): boolean => there(o) && o.type.holds === true;
+    // With empty pockets there is nothing to give: the word is not offered, so no sentence can run into a dead end.
+    if (sim.items.some(mine)) {
+      // Nor is there anyone to give to in a house of one.
+      if (sim.characters.some(others)) command([w('Give'), { s: 'thing', ok: mine }, w('to'), { s: 'person', ok: others }], (tokens) => {
+        const item = thingAt(tokens, 1);
+        const to = personAt(tokens, 3);
+        return item < 0 || to < 0 ? null : { kind: 'give', item, to };
+      });
+      command([w('Put'), { s: 'thing', ok: mine }, w('in'), { s: 'object', ok: holds }], (tokens) => {
+        const item = thingAt(tokens, 1);
+        const object = objectAt(tokens, 3);
+        return item < 0 || object < 0 ? null : { kind: 'put', item, object };
+      });
+    }
+    if (sim.items.some(notMine)) {
+      command([w('Look'), w('for'), { s: 'thing', ok: notMine }], (tokens) => {
+        const item = thingAt(tokens, 2);
+        return item < 0 ? null : { kind: 'fetch', item, take: false };
+      });
+      command([w('Take'), { s: 'thing', ok: notMine }], (tokens) => {
+        const item = thingAt(tokens, 1);
+        return item < 0 ? null : { kind: 'fetch', item, take: true };
+      });
+    }
+  }
   // Passing something on: "Tell Ema that Tom broke the vase."
   const said = statements(sim);
   for (const statement of said) {
@@ -317,6 +368,31 @@ function formsFor(sim: Sim, listener: Character): Form[] {
       mean: (tokens) => {
         const meant = statement.mean(tokens, 0);
         return meant ? { kind: 'tell', statement: meant } : null;
+      },
+    });
+  }
+
+  // Where a belonging is: "Viktor's shed key is in the sideboard", "Ema has Viktor's cabinet key".
+  if (sim.items.length > 0) {
+    const holds = (o: WorldObject): boolean => there(o) && o.type.holds === true;
+    for (const plural of [false, true]) {
+      forms.push({
+        kind: 'tell',
+        slots: [{ s: 'thing', ok: (item) => many(item) === plural }, w(plural ? 'are in' : 'is in'), { s: 'object', ok: holds }],
+        mean: (tokens) => {
+          const item = thingAt(tokens, 0);
+          const object = objectAt(tokens, 2);
+          return item < 0 || object < 0 ? null : { kind: 'tell-place', item, object };
+        },
+      });
+    }
+    forms.push({
+      kind: 'tell',
+      slots: [{ s: 'person', ok: others }, w('has'), { s: 'thing', ok: () => true }],
+      mean: (tokens) => {
+        const who = personAt(tokens, 0);
+        const item = thingAt(tokens, 2);
+        return item < 0 || who < 0 ? null : { kind: 'tell-place', item, person: who };
       },
     });
   }
@@ -347,6 +423,13 @@ function formsFor(sim: Sim, listener: Character): Form[] {
     const who = personAt(tokens, 2);
     return who < 0 ? null : { what: 'where', who };
   });
+  for (const plural of [false, true]) {
+    if (!sim.items.some((item) => many(item) === plural)) continue;
+    ask([w('Where'), w(plural ? 'are' : 'is'), { s: 'thing', ok: (item) => many(item) === plural }], (tokens) => {
+      const item = thingAt(tokens, 2);
+      return item < 0 ? null : { what: 'where-thing', item };
+    });
+  }
   if (listener.stage !== 'adult') ask([w('Did you'), w('do your homework')], () => ({ what: 'homework' }));
   const asked = new Set<string>();
   for (let i = sim.deeds.length - 1; i >= 0; i--) {
@@ -394,6 +477,10 @@ function fits(sim: Sim, slot: Slot, token: VoiceToken): boolean {
       return token.t === 'room' && sim.world.rooms.some((r) => r.id === token.id);
     case 'item':
       return token.t === 'item' && slot.ids.includes(token.id);
+    case 'thing': {
+      const item = token.t === 'thing' ? sim.items[token.id] : undefined;
+      return item !== undefined && slot.ok(item);
+    }
   }
 }
 
@@ -455,6 +542,10 @@ export function chipText(sim: Sim, token: VoiceToken): string {
     }
     case 'item':
       return token.id;
+    case 'thing': {
+      const item = sim.items[token.id];
+      return item ? itemName(sim, item) : 'something';
+    }
   }
 }
 
@@ -472,6 +563,8 @@ export function chipIcon(sim: Sim, token: VoiceToken): string {
       return '🚪';
     case 'item':
       return ITEM_ICON[token.id] ?? '🎁';
+    case 'thing':
+      return sim.items[token.id]?.icon ?? '▫️';
   }
 }
 
@@ -496,6 +589,7 @@ function sameToken(a: VoiceToken, b: VoiceToken): boolean {
   if (a.t === 'object' && b.t === 'object') return a.index === b.index;
   if (a.t === 'room' && b.t === 'room') return a.id === b.id;
   if (a.t === 'item' && b.t === 'item') return a.id === b.id;
+  if (a.t === 'thing' && b.t === 'thing') return a.id === b.id;
   return false;
 }
 
@@ -593,6 +687,13 @@ export function suggest(sim: Sim, listener: Character, tokens: readonly VoiceTok
         break;
       case 'item':
         for (const id of slot.ids) add(form, [{ t: 'item', id }], id, ITEM_ICON[id] ?? '🎁', typedFits(id, letters));
+        break;
+      case 'thing':
+        for (const item of sim.items) {
+          if (!slot.ok(item)) continue;
+          const name = itemName(sim, item);
+          add(form, [{ t: 'thing', id: item.id }], name, item.icon, typedFits(name, letters));
+        }
         break;
     }
   }

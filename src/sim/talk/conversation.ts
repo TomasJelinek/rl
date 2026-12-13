@@ -1063,7 +1063,7 @@ function answerLeave(sim: Sim, parent: Character, child: Character, data: MoveDa
     allow(sim, child, parent, data);
     return done(parent, [short(parent, 'Agree', 'accept')], 'permission.yes', { ends: true });
   }
-  child.forbidden = { group: 'screen', until: nextMorning(sim) };
+  if (!child.forbidden?.punished) child.forbidden = { group: 'screen', until: nextMorning(sim) };
   return more(
     parent,
     [{ act: 'Refuse', content: { subject: I(parent), verb: 'allow' }, reason: { subject: I(child), verb: 'do', object: thing('homework'), time: 'perfect', mode: 'is-not' } }],
@@ -1073,7 +1073,7 @@ function answerLeave(sim: Sim, parent: Character, child: Character, data: MoveDa
 }
 
 function allow(sim: Sim, child: Character, parent: Character, data: MoveData): void {
-  child.forbidden = null;
+  if (!child.forbidden?.punished) child.forbidden = null;
   if (data.object !== undefined && data.action !== undefined) child.intent = { object: data.object, action: data.action, until: sim.tick + 30 * TICKS_PER_GAME_MINUTE };
   const object = data.object === undefined ? null : sim.world.objects[data.object]!;
   const action = object && data.action ? sim.catalog.find(object.type.id, data.action) : null;

@@ -6,6 +6,7 @@
  *   npm run sample -- --n 60 --who Ema          (one speaker only)
  */
 import { ADVERTS } from '../src/data/actions.ts';
+import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
@@ -27,7 +28,7 @@ const seed = arg('seed', 1);
 const whoAt = process.argv.indexOf('--who');
 const who = whoAt >= 0 ? process.argv[whoAt + 1] : undefined;
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, autonomy: false });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS, autonomy: false });
 const rng = new Rng(seed);
 const all = sampleThoughts(sim).filter((s) => !who || s.speaker.name === who);
 let bad = 0;

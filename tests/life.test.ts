@@ -200,7 +200,8 @@ describe('a character left alone', () => {
       const date = sim.date;
       if (date.minute !== 0 || tick % MINUTE !== 0) continue;
       if (date.hour === 3 && c.pose.asleep) asleepAtThree++;
-      if (date.hour === 12 && !c.pose.asleep) awakeAtNoon++;
+      // A day in bed with a cold does not count against them.
+      if (date.hour === 12 && (!c.pose.asleep || c.sick !== null)) awakeAtNoon++;
     }
     expect(asleepAtThree).toBeGreaterThanOrEqual(2);
     expect(awakeAtNoon).toBe(3);

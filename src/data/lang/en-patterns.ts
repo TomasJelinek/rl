@@ -82,6 +82,13 @@ export const EN_PATTERNS: readonly string[] = [
   'Ask | k:who !terse | {to,}who {did}?',
   'Ask | k:who !terse | {to,}do you know who {did}?',
   'Ask | k:who !neutral | {opener}. Who {did}?',
+  // Things lost, and people locked out (sections 6.2 and 10.2).
+  'Ask | k:where-item | {to,}have you seen {O}?',
+  'Ask | k:where-item | {to,}where {is-O}?',
+  'Ask | k:where-item | Has anyone seen {O}?',
+  'Ask | k:out-there | What were you doing out there{,to}?',
+  'Ask | k:out-there | {to,}where have you been?',
+  'Ask | k:out-there irritated | Do you know what time it is{,to}?',
   // To the Voice (section 9.9).
   'Ask | k:voice-who | Voice, who {did}?',
   'Ask | k:voice-who | Voice! Who {did}?',
@@ -128,6 +135,7 @@ export const EN_PATTERNS: readonly string[] = [
   'Request | k:leave-alone | Leave {O} alone{,to}!',
   'Request | k:leave-alone | {to,}leave {O} alone.',
   'Request | k:leave-alone | Stop {ving}{,to}.',
+  'Request | k:let-in | {p:let-in}!',
 
   // --- Offer, Promise, Threaten
   'Offer | reason | If {R}, {C}.',
@@ -162,6 +170,9 @@ export const EN_PATTERNS: readonly string[] = [
   'Complain | you !terse | {opener}! {C}!',
   'Complain | k:enough | {p:storm-off}!',
   'Complain | k:fed-up | {p:fed-up}!',
+  'Complain | k:lost | {C}!',
+  'Complain | k:lost | {opener}. {C}.',
+  'Complain | k:lost | Where {is-O}?',
 
   // --- Praise, Thank, Apologise
   'Praise | you | {C}{,to}.',
@@ -265,6 +276,7 @@ export const EN_PATTERNS: readonly string[] = [
   'Agree | k:nothing | {p:nothing}.',
   'Agree | k:i-see | {p:i-see}.',
   'Agree | k:give-in | {p:give-in}.',
+  'Agree | k:here | {p:here}{,to}.',
 
   // --- Disagree
   'Disagree | report !k:insist | {p:disagree}. {C}. {report}.',
@@ -295,4 +307,7 @@ export const EN_PATTERNS: readonly string[] = [
   'Refuse | !reason !k:first hot | {p:refuse}!',
   'Refuse | k:first | {Topic} first.',
   'Refuse | k:first hot | {Topic} first!',
+  'Refuse | k:mine | {p:mine}.',
+  'Refuse | k:punish | {p:punish}{,to}.',
+  'Refuse | k:punish hot | {p:punish}!',
 ];

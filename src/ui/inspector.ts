@@ -7,6 +7,7 @@ import {
   STRESS_STEPS,
   attributeRows,
   beliefLines,
+  carryLines,
   caseLines,
   conditions,
   desireLines,
@@ -403,6 +404,7 @@ export class Inspector {
     const parts: [string, string[]][] = [
       ['Thinking', thinking ? [thinking] : []],
       ['Looking into', caseLines(this.sim, c)],
+      ['Carries', carryLines(this.sim, c)],
       ['Believes', beliefLines(this.sim, c)],
       ['Remembers', memoryLines(this.sim, c, SHOWN_MEMORIES)],
       ['The Voice', voiceLines(this.sim, c)],

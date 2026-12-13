@@ -7,6 +7,7 @@ import { addStress } from '../src/sim/agent/feelings.ts';
 import { fallSick } from '../src/sim/agent/health.ts';
 import { describe as describeActivity } from '../src/sim/agent/life.ts';
 import { fullNeeds } from '../src/sim/agent/needs.ts';
+import { moveItem } from '../src/sim/things/items.ts';
 import { TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../src/sim/core/calendar.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import type { WorldObject } from '../src/sim/world/types.ts';
@@ -355,6 +356,10 @@ describe('caught in the act', () => {
     const sim = quietFamily();
     const hana = sim.characters[HANA]!;
     for (const door of sim.world.doors) if (['front-door', 'back-door', 'garden-door'].includes(door.id)) door.state = 'locked';
+    // Her key is gone, and she knows it.
+    for (const item of sim.items) if (item.opens === 'house') moveItem(sim, item, { at: 'pocket', who: VIKTOR });
+    hana.keys = [];
+    hana.keysThought = [];
     hana.needs.fun = 30;
     order(sim, HANA, find(sim, 'shoe_rack'), 'jog');
     sim.run(20 * MINUTE);

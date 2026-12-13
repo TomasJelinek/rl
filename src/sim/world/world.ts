@@ -490,6 +490,7 @@ export class World {
         side: data.side,
         state: data.state ?? 'closed',
         lockedBy: null,
+        lock: data.lock ?? null,
         a: { level: data.level, x: data.x, y: data.y },
         b: { level: data.level, x: data.x + v.dx, y: data.y + v.dy },
       };

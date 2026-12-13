@@ -3,6 +3,7 @@ import type { Recall } from '../mind/memory.ts';
 import type { Case } from '../mind/secrets.ts';
 import type { PathStep } from '../path/astar.ts';
 import type { Register } from '../talk/lexicon.ts';
+import type { Quest } from '../things/quests.ts';
 import type { Statement } from '../voice/grammar.ts';
 import type { TilePos } from '../world/types.ts';
 import type { PoseKind, Stage } from './actions.ts';
@@ -383,6 +384,23 @@ export interface Character {
   /** What the Voice sent them to do to someone: pass something on, or make fun of them. */
   errand: { id: number; to: number; statement: Statement | null; until: number } | null;
 
+  // --- Things and access (sections 6.2, 6.3 and 10.2)
+  /** The locks whose keys they carry, and those they take themselves to carry: kept up to date by things/items.ts. */
+  keys: string[];
+  keysThought: string[];
+  /** The door they have just unlocked with a key is locked again once they are through. */
+  relock: boolean;
+  /** Something they are about that is not done at one object: looking for a thing, locking up, getting back in. */
+  quest: Quest | null;
+  /** When they last got at each thing they are not allowed, by object index. */
+  raided: Record<number, number>;
+  /** How much they last saw of what is theirs to count: sweets, the money in a purse. By item id. */
+  counted: Record<number, number>;
+  /** The day they last went through their pockets. */
+  patted: number;
+  /** Things of theirs they know to be missing and have not yet had the time to look for. */
+  lost: number[];
+
   // --- Truth, lies and humour (sections 8.5 and 8.6)
   /** What they are trying to get to the bottom of: who broke the vase. */
   cases: Case[];
@@ -420,7 +438,7 @@ export interface Character {
   /** Schoolwork for today: none set, still to do, or done. */
   homework: 'none' | 'due' | 'done';
   /** A kind of activity they were told to leave alone, and until when ("screen" until the homework is done). */
-  forbidden: { group: string; until: number } | null;
+  forbidden: { group: string; until: number; punished?: boolean } | null;
   /** When they last asked leave for something, so as not to nag. */
   askedAt: number;
   /** What they are on their way to ask leave for. */
@@ -515,6 +533,14 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     habits: {},
     lastDone: null,
     errand: null,
+    keys: [],
+    keysThought: [],
+    relock: false,
+    quest: null,
+    raided: {},
+    counted: {},
+    patted: -1,
+    lost: [],
     cases: [],
     seenAt: {},
     inRoom: null,

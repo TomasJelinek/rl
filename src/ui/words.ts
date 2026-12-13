@@ -12,6 +12,7 @@ import { deedOf, deedText, minds, secretsKnown, secretsOf, suspects, thinksDid, 
 import { nicknameOf, wit } from '../sim/talk/humour.ts';
 import { dateAtTick, formatClock } from '../sim/core/calendar.ts';
 import type { Sim } from '../sim/sim.ts';
+import { carried, itemName, placeOfKey, placeText, samePlace } from '../sim/things/items.ts';
 import { socialAction } from '../sim/agent/actions.ts';
 import { fill } from '../sim/core/text.ts';
 import { VOICE_IGNORED } from '../sim/voice/voice.ts';
@@ -144,6 +145,21 @@ export function beliefLines(sim: Sim, c: Character): string[] {
       lines.push(`${who.name} ${deedText(sim, deed)} (${sourceWord(sim, belief)})${who.id === deed.by ? '' : ' — mistaken'}`);
       continue;
     }
+    // Where a belonging is: worth a line when they have it wrong, or have lost track of it.
+    if (belief.relation === 'at' && belief.subject.startsWith('item:')) {
+      const item = sim.items[Number(belief.subject.slice(5))];
+      if (!item) continue;
+      const name = item.owner === c.id ? `${c.sex === 'f' ? 'her' : 'his'} ${item.noun}` : itemName(sim, item);
+      if (belief.object === 'gone') {
+        if (!(item.place.at === 'pocket' && item.place.who === c.id)) lines.push(`does not know where ${name} is`);
+        continue;
+      }
+      const thought = placeOfKey(belief.object);
+      if (!thought || samePlace(thought, item.place)) continue;
+      const where = thought.at === 'pocket' && thought.who === c.id ? `in ${c.sex === 'f' ? 'her' : 'his'} own pocket` : placeText(sim, thought);
+      lines.push(`${name} is ${where} (${sourceWord(sim, belief)}) — mistaken`);
+      continue;
+    }
     if (!belief.subject.startsWith('object:')) continue;
     const object = sim.world.objects[Number(belief.subject.slice(7))];
     if (!object) continue;
@@ -160,6 +176,17 @@ export function beliefLines(sim: Sim, c: Character): string[] {
     if (truth && (belief.object === 'yes' || belief.object === 'food')) continue;
     lines.push(`${the(object.type.name)} ${claim} (${sourceWord(sim, belief)})${truth ? '' : ' — mistaken'}`);
   }
+  return lines;
+}
+
+/** What is in their pockets (section 10.2), and what they are after. */
+export function carryLines(sim: Sim, c: Character): string[] {
+  const lines = carried(sim, c).map((item) => {
+    const whose = item.owner === c.id ? '' : item.owner === null ? ' (the household\'s)' : ` (${sim.characters[item.owner]!.name}'s)`;
+    const more = item.kind === 'sweets' ? `: ${item.count} left` : item.cash > 0 ? `: ${item.cash} in it` : '';
+    return `${item.icon} ${item.noun}${whose}${more}`;
+  });
+  if (c.forbidden?.punished) lines.push('🚫 no screens, as a punishment');
   return lines;
 }
 

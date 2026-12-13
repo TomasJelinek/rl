@@ -17,6 +17,8 @@ export type Ref =
    * taken from the data as it stands ("vp:beat the final boss").
    */
   | { kind: 'thing'; id: string }
+  /** A belonging, by its id: Viktor's wallet, the shed key (section 10.2). */
+  | { kind: 'item'; id: number }
   /** The Voice: the player. */
   | { kind: 'voice' };
 
@@ -120,6 +122,8 @@ export function sameRef(a: Ref | undefined, b: Ref | undefined): boolean {
     case 'room':
       return a.id === (b as typeof a).id;
     case 'thing':
+      return a.id === (b as typeof a).id;
+    case 'item':
       return a.id === (b as typeof a).id;
     case 'voice':
       return true;

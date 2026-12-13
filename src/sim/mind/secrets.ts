@@ -5,6 +5,7 @@ import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../co
 import { lowerFirst, the } from '../core/text.ts';
 import type { Sim } from '../sim.ts';
 import { speak } from '../talk/speech.ts';
+import { itemName, learnPlace, pocketItem } from '../things/items.ts';
 import type { WorldObject } from '../world/types.ts';
 import { ACT_ON, SEEN, confidenceNow, findBelief, learn, type Belief, type BeliefSource } from './beliefs.ts';
 import { remember } from './memory.ts';
@@ -18,7 +19,7 @@ import { objectRef, person, roomRef, thing, type Clause, type Thought } from './
  * against what they know of who was where, and accuses whoever fits best,
  * rightly or wrongly.
  */
-export type DeedKind = 'broke' | 'flooded' | 'ate';
+export type DeedKind = 'broke' | 'flooded' | 'ate' | 'took' | 'sneaked';
 
 /** Something done that someone would be blamed for. The truth of it: what each person believes is in their own head. */
 export interface Deed {
@@ -30,6 +31,9 @@ export interface Deed {
   object: number | null;
   /** What was eaten: "cake". */
   item?: string;
+  /** The belonging that was taken (section 13.4), by its id; `some` when only some of it went: sweets, money. */
+  thing?: number;
+  some?: boolean;
   room: string | null;
   /** Nobody else saw it happen. */
   unseen: boolean;
@@ -100,6 +104,10 @@ export function deedClause(sim: Sim, deed: Deed, who: number = deed.by): Clause 
       return { subject, verb: 'flood', object: deed.room ? roomRef(deed.room) : thing('the:house'), time: 'past' };
     case 'ate':
       return { subject, verb: 'eat', object: thing(`the:${deed.item ?? 'food'}`), time: 'past' };
+    case 'took':
+      return { subject, verb: 'take', object: deed.thing === undefined ? thing('something') : { kind: 'item', id: deed.thing }, time: 'past' };
+    case 'sneaked':
+      return { subject, verb: 'get-into', object: object ? objectRef(object.type.id, object.index) : thing('something'), time: 'past' };
   }
 }
 
@@ -114,6 +122,14 @@ export function deedText(sim: Sim, deed: Deed, ing = false): string {
       return `${ing ? 'flooding' : 'flooded'} ${room ? the(lowerFirst(room.name)) : 'the house'}`;
     case 'ate':
       return `${ing ? 'eating' : 'ate'} the last of the ${deed.item ?? 'food'}`;
+    case 'took': {
+      const item = deed.thing === undefined ? undefined : sim.items[deed.thing];
+      const name = item ? itemName(sim, item) : 'something';
+      if (!deed.some) return `${ing ? 'taking' : 'took'} ${name}`;
+      return item && item.kind !== 'sweets' ? `${ing ? 'taking' : 'took'} money from ${name}` : `${ing ? 'taking' : 'took'} some of ${name}`;
+    }
+    case 'sneaked':
+      return `${ing ? 'getting' : 'got'} into ${object ? the(object.type.name) : 'something'}`;
   }
 }
 
@@ -123,6 +139,12 @@ function foundText(sim: Sim, deed: Deed): string {
   const room = deed.room ? sim.world.rooms.find((r) => r.id === deed.room) : undefined;
   if (deed.what === 'broke') return `found ${object ? the(object.type.name) : 'something'} broken, and wants to know who did it`;
   if (deed.what === 'flooded') return `found ${room ? the(lowerFirst(room.name)) : 'the house'} under water, and wants to know who did it`;
+  if (deed.what === 'took') {
+    const item = deed.thing === undefined ? undefined : sim.items[deed.thing];
+    const name = item ? itemName(sim, item) : 'something';
+    return deed.some ? `sees that someone has been at ${name}, and wants to know who` : `cannot find ${name} anywhere, and wants to know who took it`;
+  }
+  if (deed.what === 'sneaked') return `sees that someone has been at ${object ? the(object.type.name) : 'something'}, and wants to know who`;
   return `found the ${deed.item ?? 'food'} gone, and wants to know who ate it`;
 }
 
@@ -151,6 +173,12 @@ export function mended(sim: Sim, object: WorldObject): void {
 export function minds(sim: Sim, c: Character, deed: Deed): boolean {
   if (c.id === deed.by) return false;
   if (deed.what === 'ate') return deed.item !== undefined && c.likes.includes(deed.item);
+  if (deed.what === 'took') {
+    // Whose it was; and the grown-ups for what is the household's, or a child's.
+    const item = deed.thing === undefined ? undefined : sim.items[deed.thing];
+    if (!item) return false;
+    return item.owner === c.id || (c.stage === 'adult' && (item.owner === null || sim.characters[item.owner]?.stage !== 'adult'));
+  }
   if (c.stage === 'adult') return true;
   const object = deed.object === null ? null : sim.world.objects[deed.object]!;
   return object !== null && (sim.world.roomOf(object)?.owners.includes(c.name) ?? false);
@@ -191,10 +219,14 @@ export function secretsKnown(sim: Sim, c: Character): Deed[] {
  * Someone has done it. They know; so does whoever saw. A grown-up who saw
  * says so there and then; seen by nobody, it is a secret.
  */
-export function commit(sim: Sim, c: Character, what: DeedKind, object: WorldObject | null, item?: string, logged = true): Deed {
+export function commit(sim: Sim, c: Character, what: DeedKind, object: WorldObject | null, item?: string, logged = true, taken?: { thing: number; some: boolean }): Deed {
   const seenBy = witnesses(sim, c);
   const deed: Deed = { id: sim.deedCount++, tick: sim.tick, what, by: c.id, object: object ? object.index : null, room: roomIdOf(sim, c), unseen: seenBy.length === 0, accused: [], priced: [], paid: [], found: [] };
   if (item !== undefined) deed.item = item;
+  if (taken) {
+    deed.thing = taken.thing;
+    if (taken.some) deed.some = true;
+  }
   sim.deeds.push(deed);
   // Old deeds are forgotten, and what anyone believed about them with them.
   const cutoff = sim.tick - DEED_DAYS * TICKS_PER_DAY;
@@ -254,6 +286,61 @@ export function tellOff(sim: Sim, by: Character, culprit: Character, deed: Deed,
   if (relation) relation.trust = Math.max(0, relation.trust - DEED_TRUST);
   if (lied) caughtLying(sim, by, culprit, deedText(sim, deed, true));
   sim.record('told-off', culprit, `${by.name} told ${culprit.name} off for ${deedText(sim, deed, true)}.`, { person: by.id, thought: { act: 'Accuse', content: deedClause(sim, deed) } });
+  // Taking what is not theirs, or going where they may not: a parent takes the screens away (section 6.3).
+  if ((deed.what === 'took' || deed.what === 'sneaked') && by.stage === 'adult' && culprit.stage !== 'adult') punish(sim, by, culprit);
+  if (deed.what === 'took' && deed.thing !== undefined && !deed.some) giveBack(sim, by, culprit, deed);
+}
+
+/** A thing taken is back where it belongs: the taking is undone, and nobody asks after it any more. */
+export function putRight(sim: Sim, thing: number): void {
+  for (const deed of sim.deeds) {
+    if (deed.what !== 'took' || deed.thing !== thing || deed.some || deed.undone) continue;
+    deed.undone = true;
+    for (const c of sim.characters) c.cases = c.cases.filter((k) => k.deed !== deed.id);
+  }
+}
+
+/** Someone who would mind sees that the liquor has gone down, or that the shed has been got into. */
+export function noticeSneaked(sim: Sim, c: Character, object: number): void {
+  for (let i = sim.deeds.length - 1; i >= 0; i--) {
+    const deed = sim.deeds[i]!;
+    if (deed.what !== 'sneaked' || deed.object !== object || sim.tick - deed.tick > 2 * TICKS_PER_DAY) continue;
+    notice(sim, c, deed);
+    return;
+  }
+}
+
+/** What was taken and is still in their pocket does not stay there once it has come out (section 13.4). */
+function giveBack(sim: Sim, by: Character, culprit: Character, deed: Deed): void {
+  const item = sim.items[deed.thing!];
+  if (!item || !(item.place.at === 'pocket' && item.place.who === culprit.id)) return;
+  const owner = item.owner === null ? null : sim.characters[item.owner]!;
+  if (owner === null || owner === by) {
+    // Handed over on the spot: and with it whatever else of theirs was taken along.
+    const loot = [item, ...sim.items.filter((i) => i !== item && i.owner === by.id && i.place.at === 'pocket' && i.place.who === culprit.id && sim.deeds.some((d) => d.what === 'took' && d.thing === i.id && d.by === culprit.id && !d.some && !d.undone))];
+    for (const one of loot) {
+      pocketItem(sim, by, one);
+      learnPlace(sim, culprit, one, one.place, SEEN);
+      putRight(sim, one.id);
+    }
+    sim.record('returned', culprit, `${culprit.name} had to give ${loot.map((one) => itemName(sim, one)).join(' and ')} back to ${by.name}.`, { person: by.id });
+  } else if (culprit.quest === null && owner !== culprit) {
+    // Sent to take it back to whose it is.
+    culprit.quest = { kind: 'give', item: item.id, to: owner.id, why: 'back', until: sim.tick + 3 * TICKS_PER_GAME_HOUR };
+  }
+}
+
+/** How long the screens stay off after a punishment. */
+export const PUNISHED_TICKS = 2 * TICKS_PER_DAY;
+
+/** "No screens for two days!" (section 6.3). A second punishment while one runs only starts the two days again. */
+export function punish(sim: Sim, by: Character, culprit: Character): void {
+  // One night's mischief is punished once, however many things come out of it.
+  if (culprit.forbidden?.punished && culprit.forbidden.until - sim.tick > PUNISHED_TICKS - TICKS_PER_DAY) return;
+  culprit.forbidden = { group: 'screen', until: sim.tick + PUNISHED_TICKS, punished: true };
+  addMoodlet(sim, culprit, { id: 'punished', label: 'no screens for two days', value: -6, hours: 12 });
+  sim.record('punished', culprit, `${by.name} took the screens away from ${culprit.name} for two days.`, { person: by.id });
+  if (sim.lang && by.talk === null) speak(sim, by, [{ act: 'Refuse', kind: 'punish', tone: 'angry', content: { subject: person(culprit.id), verb: 'play', mode: 'is-not' } }], { to: culprit });
 }
 
 /**
@@ -364,6 +451,17 @@ export function noticeBroken(sim: Sim, c: Character, object: WorldObject): void 
     if (!deed.undone) notice(sim, c, deed);
     return;
   }
+}
+
+/** They have looked everywhere for a thing of theirs, or see that some of it is gone: if somebody took it, they want to know who. */
+export function noticeTaken(sim: Sim, c: Character, thing: number): boolean {
+  for (let i = sim.deeds.length - 1; i >= 0; i--) {
+    const deed = sim.deeds[i]!;
+    if (deed.what !== 'took' || deed.thing !== thing || deed.undone) continue;
+    notice(sim, c, deed);
+    return caseOf(c, deed) !== null;
+  }
+  return false;
 }
 
 /** They look for what they knew was there, and it is gone. */

@@ -1,4 +1,5 @@
 import { ADVERTS } from './data/actions.ts';
+import { NOVAK_THINGS } from './data/belongings.ts';
 import { NOVAKS } from './data/families.ts';
 import { EN } from './data/lang/en.ts';
 import { NOVAK_HOUSE } from './data/maps/novak-house.ts';
@@ -14,13 +15,14 @@ import type { WorldObject } from './sim/world/types.ts';
 import { ChroniclePanel } from './ui/chronicle.ts';
 import { Hud } from './ui/hud.ts';
 import { Inspector } from './ui/inspector.ts';
+import { carried, itemName, itemsIn, POCKETS } from './sim/things/items.ts';
 import { Menu, type MenuSection } from './ui/menu.ts';
 import { Overlays } from './ui/overlays.ts';
 import { Voices } from './ui/voice.ts';
 import { Appeals, VoiceBar } from './ui/voicebar.ts';
 import './ui/style.css';
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed: 1, language: EN });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed: 1, language: EN, belongings: NOVAK_THINGS });
 const ticker = new Ticker();
 const view = new GameView(document.getElementById('view')!, sim.world);
 const ui = document.getElementById('ui')!;
@@ -144,7 +146,23 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
         run: () => sim.enqueue({ type: 'hide', object: object.index, hidden: !object.hidden }),
       });
     }
-    sections.push(meddle);
+    // What is kept in it (section 10.2), and moving it behind everyone's back.
+    if (object.type.holds) {
+      const full = c ? carried(sim, c).length >= POCKETS : false;
+      for (const item of itemsIn(sim, object)) {
+        meddle.items.push(
+          c
+            ? { label: `🫳 Slip ${itemName(sim, item)} into ${c.name}'s pocket`, ...(full ? { note: 'pockets full', disabled: true } : {}), run: () => sim.enqueue({ type: 'move-item', item: item.id, place: { at: 'pocket', who: c.id } }) }
+            : { label: `${item.icon} ${itemName(sim, item)} is in here`, note: 'click a person to move it', disabled: true },
+        );
+      }
+      if (c) {
+        for (const item of carried(sim, c)) {
+          meddle.items.push({ label: `🫴 Slip ${itemName(sim, item)} out of ${c.name}'s pocket, into here`, run: () => sim.enqueue({ type: 'move-item', item: item.id, place: { at: 'object', index: object.index } }) });
+        }
+      }
+    }
+    if (meddle.items.length > 0) sections.push(meddle);
     // Telling the picked person something about it, true or not (section 9.4).
     if (c && (object.type.breakable || object.type.stock)) {
       const tell: MenuSection = { heading: `Tell ${c.name} that it …`, items: [] };
@@ -189,10 +207,18 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
     },
     {
       heading: 'Meddle',
-      items: doors.map((door) => ({
-        label: door.state === 'locked' ? `🔓 Unlock ${the(door.name)}` : `🔒 Lock ${the(door.name)}`,
-        run: () => sim.enqueue({ type: 'set-door', door: door.index, state: door.state === 'locked' ? 'closed' : 'locked' }),
-      })),
+      items: [
+        ...doors.map((door) => ({
+          label: door.state === 'locked' ? `🔓 Unlock ${the(door.name)}` : `🔒 Lock ${the(door.name)}`,
+          run: () => sim.enqueue({ type: 'set-door', door: door.index, state: door.state === 'locked' ? ('closed' as const) : ('locked' as const) }),
+        })),
+        // A thing lying here can be slipped into the picked person's pocket.
+        ...(c
+          ? sim.items
+              .filter((item) => item.place.at === 'floor' && item.place.level === tile.level && item.place.x === tile.x && item.place.y === tile.y)
+              .map((item) => ({ label: `🫳 Slip ${itemName(sim, item)} into ${c.name}'s pocket`, ...(carried(sim, c).length >= POCKETS ? { note: 'pockets full', disabled: true } : {}), run: () => sim.enqueue({ type: 'move-item', item: item.id, place: { at: 'pocket', who: c.id } }) }))
+          : []),
+      ],
     },
   ]);
 }

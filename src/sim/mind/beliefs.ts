@@ -67,6 +67,11 @@ export function confidenceNow(belief: Belief, tick: number): number {
   // Who did what is about the past: it does not go stale as the state of a thing does.
   if (belief.relation === 'by') return belief.confidence;
   const age = Math.max(0, tick - belief.tick);
+  // Where a thing is kept is a habit of the house: it is gone by for much longer, and never quite forgotten.
+  if (belief.relation === 'at') {
+    const kept = belief.source.kind === 'seen' ? 3 * TICKS_PER_DAY : 0;
+    return belief.confidence * (1 - 0.5 * Math.min(1, Math.max(0, age - kept) / (10 * TICKS_PER_DAY)));
+  }
   const grace = belief.source.kind === 'seen' ? TICKS_PER_DAY : 0;
   const fading = Math.min(1, Math.max(0, age - grace) / STALE_AFTER);
   return belief.confidence * (1 - 0.8 * fading);

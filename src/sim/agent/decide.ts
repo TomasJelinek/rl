@@ -1,6 +1,7 @@
 import { dateAtTick } from '../core/calendar.ts';
 import { fill } from '../core/text.ts';
 import { distanceMap } from '../path/astar.ts';
+import { passOf } from './walk.ts';
 import type { Sim } from '../sim.ts';
 import type { Room, TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
@@ -369,7 +370,7 @@ function othersIn(sim: Sim, c: Character, object: WorldObject): number {
  */
 export function weigh(sim: Sim, c: Character): Option[] {
   const { world, catalog, rng, tick } = sim;
-  const dist = distanceMap(world, tileOf(c));
+  const dist = distanceMap(world, tileOf(c), passOf(c));
   const options: Option[] = [];
   const add = (object: WorldObject, action: ActionDef, score: number, why: string, tiles: number, penalty: number, extraMinutes: number): void => {
     const walk = tiles * WALK_COST;
@@ -394,6 +395,8 @@ export function weigh(sim: Sim, c: Character): Option[] {
 
   for (const object of world.objects) {
     if ((c.avoid[object.index] ?? 0) > tick) continue;
+    // What is kept locked is only for whoever has the key, or thinks so.
+    if (object.type.lock && !c.keysThought.includes(object.type.lock)) continue;
     // What they know to be gone they do not go looking for again.
     if (object.hidden && believed(c.beliefs, subjectOfObject(object.index), 'there', tick) === 'no') continue;
     // A bathroom someone else has: it can be waited for, at a price (section 6.1).

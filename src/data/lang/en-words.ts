@@ -131,6 +131,8 @@ work-on verb: work on; tinker with
 hide verb: hide
 take verb: take; grab; nick/rough; borrow
 give verb: give; hand; pass
+have verb: have
+get-into verb: get into; sneak into
 share verb: share
 forgive verb: forgive; let it go
 remember verb: remember; recall/formal^3
@@ -327,5 +329,9 @@ enough phrase: Enough; That is enough; Stop it; That will do/formal^2; Pack it i
 gossip phrase: Did you hear; Have you heard; Guess what; You know what; Heard the latest^2
 gossip.hush phrase: Between you and me; Do not tell anyone; Keep this to yourself; This stays between us^2; It is a secret/childish
 have-to phrase: Do I have to; Must I/formal; Really; Now; Right now; Why me; Seriously/teen; Do I really have to
+let-in phrase: Let me in; Open the door; Open up; I am locked out; Is anybody in there; Somebody open the door
+mine phrase: No. Mine; Hands off; Get your own; Not a chance. Mine; No. Ask nicely next time
+here phrase: Here; Here you go; There you are; Here you are; Take it
+punish phrase: No screens for two days; That is two days without screens; No television and no games for two days; Two days without screens. Think about it
 self-mock phrase: Classic me; Typical me; Nobody is perfect; I am a walking disaster^2; Do not all clap at once^2; Silly me; What am I like/rough
 `;

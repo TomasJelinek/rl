@@ -370,6 +370,12 @@ export class GameView {
     return { x: at.x, y: at.y, side: view.side };
   }
 
+  /** The point of the page over a spot on the floor (in tiles, fractions allowed), or null if it is not on the level on screen. */
+  spotAnchor(level: number, x: number, y: number, height: number): { x: number; y: number } | null {
+    if (level !== this.level) return null;
+    return this.toScreen(x, level * LEVEL_HEIGHT + height, y);
+  }
+
   /** The point of the page above an object, or null if it is not on the level on screen. */
   objectAnchor(object: WorldObject): { x: number; y: number } | null {
     if (object.level !== this.level) return null;

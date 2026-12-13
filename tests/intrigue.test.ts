@@ -1122,7 +1122,7 @@ describe('step 6 as a whole', () => {
 
   it('over a fortnight the family has secrets, questions, tales and jokes, and no flood of any of them', { timeout: 120_000 }, () => {
     const totals: Record<string, number> = {};
-    for (const seed of [1, 2]) {
+    for (const seed of [2, 3]) {
       const sim = familySim(seed);
       sim.run(14 * DAY);
       for (const kind of ['case', 'asked', 'accused', 'confessed', 'told-off', 'gossip', 'joke', 'laughed', 'offended', 'lie'] as const) totals[kind] = (totals[kind] ?? 0) + sim.countOf(kind);

@@ -4,7 +4,7 @@ import { addStress, react } from '../agent/feelings.ts';
 import { addMoodlet } from '../agent/life.ts';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { fill, lowerFirst, the } from '../core/text.ts';
-import { confidenceNow, subjectOfObject } from '../mind/beliefs.ts';
+import { confidenceNow, findBelief, subjectOfObject } from '../mind/beliefs.ts';
 import { remember } from '../mind/memory.ts';
 import { attitudeTo } from '../mind/mind.ts';
 import {
@@ -30,6 +30,8 @@ import { trouble } from '../talk/conversation.ts';
 import { I, affinity, short } from '../talk/moves.ts';
 import { clauseOf, hearers, homeworkSubject, speak, stance, takeIn } from '../talk/speech.ts';
 import type { Fact } from '../talk/types.ts';
+import { itemName, itemSubject, learnPlace, placeText, thinksAt, type Item, type Place } from '../things/items.ts';
+import { orderFind, orderGive, orderPut, seek } from '../things/quests.ts';
 import type { WorldObject } from '../world/types.ts';
 import { sentence, understand, type Meaning, type Question, type Statement, type VoiceToken } from './grammar.ts';
 
@@ -82,11 +84,13 @@ export interface Appeal {
   id: number;
   from: number;
   /** Stuck on who did it, torn over a secret, or looking for something that is gone. */
-  kind: 'who' | 'torn' | 'where';
+  kind: 'who' | 'torn' | 'where' | 'lost';
   deed?: number;
   /** The parent they would tell. */
   parent?: number;
   object?: number;
+  /** The belonging they cannot find. */
+  item?: number;
   /** What they said. */
   text: string;
   asked: number;
@@ -195,6 +199,27 @@ function tell(sim: Sim, c: Character, statement: Statement): void {
   if (heard === 'believed') say(sim, c, [surprise ? short(c, 'Ask', 'really') : short(c, 'Agree', 'i-see')]);
   else if (heard === 'knows-better') say(sim, c, [short(c, 'Disagree', 'not-true')]);
   else say(sim, c, [short(c, 'Disagree', 'not-believe', 'cold')], '🙄');
+}
+
+/**
+ * The Voice says where a belonging is, true or not (sections 9.4 and 10.2).
+ * Taken at its word unless they have the thing on them, or have just seen
+ * otherwise; if they go and it is not there, the Voice is caught out.
+ */
+export function tellPlace(sim: Sim, c: Character, item: Item, place: Place): Heard {
+  let heard: Heard;
+  let note = '';
+  if (c.voiceTrust < VOICE_IGNORED) {
+    heard = 'ignored';
+    note = ` ${c.name} does not believe the Voice any more.`;
+  } else {
+    const has = item.place.at === 'pocket' && item.place.who === c.id;
+    const said = place.at === 'pocket' && place.who === c.id;
+    heard = has !== said ? 'knows-better' : learnPlace(sim, c, item, place, { kind: 'voice' }, c.voiceTrust) ? 'believed' : 'knows-better';
+    if (heard === 'knows-better') note = ` ${c.name} knows better.`;
+  }
+  sim.record('told', c, `The Voice told ${c.name} that ${itemName(sim, item)} is ${placeText(sim, place)}.${note}`, place.at === 'object' ? { object: place.index } : place.at === 'pocket' ? { person: place.who } : {});
+  return heard;
 }
 
 // ---------------------------------------------------------------------------
@@ -345,6 +370,21 @@ function answer(sim: Sim, c: Character, question: Question): Answer {
       if (!last || tick - last.tick > 6 * TICKS_PER_GAME_HOUR) return dunno(c);
       return { thoughts: [{ act: 'Inform', content: { subject: person(other.id), verb: 'be-in', object: roomRef(last.room), time: 'past' }, report: { by: I(c), verb: 'see' } }], lie: false };
     }
+    case 'where-thing': {
+      const item = sim.items[question.item];
+      if (!item) return dunno(c);
+      const ref = { kind: 'item' as const, id: item.id };
+      if (item.place.at === 'pocket' && item.place.who === c.id) {
+        // In their own pocket: said freely if it is theirs to carry, kept quiet if they took it.
+        const took = sim.deeds.some((d) => d.what === 'took' && d.thing === item.id && d.by === c.id && !d.undone);
+        if (took && hides(sim, c, true)) return dunno(c, true);
+        return { thoughts: [{ act: 'Inform', content: { subject: I(c), verb: 'have', object: ref } }], lie: false };
+      }
+      const place = thinksAt(c, item, tick);
+      if (place?.at === 'pocket' && place.who !== c.id) return { thoughts: [{ act: 'Inform', content: { subject: person(place.who), verb: 'have', object: ref } }], lie: false };
+      if (place?.at === 'object') return { thoughts: [{ act: 'Inform', content: { subject: ref, verb: 'be-in', object: objectRef(sim.world.objects[place.index]!.type.id, place.index) } }], lie: false };
+      return dunno(c);
+    }
     case 'homework': {
       if (c.homework === 'none') return nothing(c);
       const done = c.homework === 'done';
@@ -377,6 +417,8 @@ function questionText(sim: Sim, question: Question): string {
       return `what they think of ${sim.characters[question.of]?.name ?? 'someone'}`;
     case 'where':
       return `where ${sim.characters[question.who]?.name ?? 'someone'} is`;
+    case 'where-thing':
+      return `where ${sim.items[question.item] ? itemName(sim, sim.items[question.item]!) : 'it'} is`;
     case 'homework':
       return 'about the homework';
   }
@@ -540,12 +582,24 @@ export function findGone(sim: Sim, c: Character, object: WorldObject): void {
   open(sim, c, { from: c.id, kind: 'where', object: object.index }, thought, `Voice, where ${object.type.name.endsWith('s') ? 'are' : 'is'} ${name}?`);
 }
 
+/** "Voice, where are my keys?": they have looked everywhere (sections 6.2 and 9.9). */
+export function lostAppeal(sim: Sim, c: Character, item: Item): void {
+  if (!mayAppeal(sim, c)) return;
+  const thought: Thought = { act: 'Ask', kind: 'voice-where', tone: 'irritated', content: { subject: I(c), verb: 'find', object: { kind: 'item', id: item.id }, mode: 'cannot' } };
+  open(sim, c, { from: c.id, kind: 'lost', item: item.id }, thought, `Voice, where is ${item.owner === c.id ? `my ${item.noun}` : itemName(sim, item)}?`);
+}
+
 /** What the player can answer to an appeal. Not answering is always one more choice. */
 export function appealChoices(sim: Sim, appeal: Appeal): string[] {
   const c = sim.characters[appeal.from]!;
   const others = sim.characters.filter((o) => o !== c);
   if (appeal.kind === 'who') return others.map((o) => `It was ${o.name}`);
   if (appeal.kind === 'torn') return ['Tell', 'Keep the secret'];
+  if (appeal.kind === 'lost') {
+    const item = sim.items[appeal.item!];
+    // Where it is, and who has it: any of them can be said, true or not.
+    return [...(item && item.place.at !== 'pocket' ? [`It is ${placeText(sim, item.place)}`] : []), ...others.map((o) => `${o.name} has it`)];
+  }
   return ['It is back where it was', ...others.map((o) => `${o.name} took it`)];
 }
 
@@ -564,6 +618,22 @@ export function answerAppeal(sim: Sim, id: number, choice: number): void {
     if (!deed || !culprit) return;
     const heard = tellDeed(sim, c, deed, culprit);
     say(sim, c, [heard === 'believed' ? short(c, 'Agree', 'i-see') : short(c, 'Disagree', 'not-believe')]);
+  } else if (appeal.kind === 'lost') {
+    const item = sim.items[appeal.item!];
+    if (!item) return;
+    const elsewhere = item.place.at !== 'pocket';
+    const place: Place | null = elsewhere && choice === 0 ? item.place : others[choice - (elsewhere ? 1 : 0)] ? { at: 'pocket', who: others[choice - (elsewhere ? 1 : 0)]!.id } : null;
+    if (!place) return;
+    const trusts = c.voiceTrust >= VOICE_IGNORED;
+    sim.record('told', c, `The Voice told ${c.name} that ${itemName(sim, item)} is ${placeText(sim, place)}.${trusts ? '' : ` ${c.name} does not believe the Voice any more.`}`, {});
+    if (!trusts) {
+      say(sim, c, [short(c, 'Disagree', 'not-believe', 'cold')], '🙄');
+      return;
+    }
+    learnPlace(sim, c, item, place, { kind: 'voice' }, c.voiceTrust);
+    say(sim, c, [short(c, 'Agree', 'i-see')]);
+    // And off they go to look.
+    if (c.quest === null) seek(sim, c, item);
   } else if (appeal.kind === 'torn') {
     const deed = deedOf(sim, appeal.deed!);
     if (!deed) return;
@@ -615,6 +685,10 @@ export function setHidden(sim: Sim, object: WorldObject, hidden: boolean): void 
 function stands(sim: Sim, appeal: Appeal): boolean {
   const c = sim.characters[appeal.from]!;
   if (appeal.kind === 'where') return sim.world.objects[appeal.object!]?.hidden === true;
+  if (appeal.kind === 'lost') {
+    const item = sim.items[appeal.item!];
+    return item !== undefined && !(item.place.at === 'pocket' && item.place.who === c.id) && c.quest?.kind !== 'find';
+  }
   const deed = deedOf(sim, appeal.deed!);
   if (!deed) return false;
   if (appeal.kind === 'who') return c.cases.some((k) => k.deed === deed.id) && thinksDid(c, deed, sim.tick) !== deed.by;
@@ -737,6 +811,15 @@ export function voiceSays(sim: Sim, c: Character, tokens: readonly VoiceToken[])
     case 'mock':
       sendTo(sim, c, sim.characters[meaning.target]!, null);
       return meaning;
+    case 'give':
+    case 'put':
+    case 'fetch': {
+      const item = sim.items[meaning.item]!;
+      const went = meaning.kind === 'give' ? orderGive(sim, c, item, sim.characters[meaning.to]!) : meaning.kind === 'put' ? orderPut(sim, c, item, sim.world.objects[meaning.object]!) : orderFind(sim, c, item, meaning.take);
+      if (!went) sim.record('refused', c, `${c.name} cannot do that just now.`, {});
+      ordered({ ok: went, unwelcome: false });
+      return meaning;
+    }
     case 'pass-on':
       sendTo(sim, c, sim.characters[meaning.to]!, meaning.statement);
       return meaning;
@@ -750,6 +833,16 @@ export function voiceSays(sim: Sim, c: Character, tokens: readonly VoiceToken[])
     case 'tell':
       tell(sim, c, meaning.statement);
       break;
+    case 'tell-place': {
+      const item = sim.items[meaning.item]!;
+      const place: Place = meaning.object !== undefined ? { at: 'object', index: meaning.object } : { at: 'pocket', who: meaning.person! };
+      const before = thinksAt(c, item, sim.tick);
+      const heard = tellPlace(sim, c, item, place);
+      if (heard === 'believed') say(sim, c, [before && placeText(sim, before) === placeText(sim, place) ? short(c, 'Agree', 'know') : short(c, 'Ask', 'really')]);
+      else if (heard === 'knows-better') say(sim, c, [short(c, 'Disagree', 'not-true')]);
+      else say(sim, c, [short(c, 'Disagree', 'not-believe', 'cold')], '🙄');
+      break;
+    }
     case 'ask':
       ask(sim, c, meaning.question);
       break;
@@ -787,6 +880,34 @@ export function preview(sim: Sim, c: Character, tokens: readonly VoiceToken[]): 
     }
     case 'go':
       return `${c.name} will go there.`;
+    case 'give': {
+      const to = sim.characters[meaning.to]!;
+      return to.pose.asleep ? `${to.name} is asleep: ${c.name} will not wake ${to.sex === 'f' ? 'her' : 'him'} for it.` : `${c.name} will take it to ${to.name}.`;
+    }
+    case 'put': {
+      const object = sim.world.objects[meaning.object]!;
+      return object.type.lock && !c.keys.includes(object.type.lock) ? `${the(object.type.name)} is locked, and ${c.name} has no key to it.`.replace(/^t/, 'T') : `${c.name} will put it there.`;
+    }
+    case 'fetch': {
+      const item = sim.items[meaning.item]!;
+      const place = thinksAt(c, item, sim.tick);
+      if (!place) return `${c.name} has no idea where it is, and will ask around and search.`;
+      const holder = place.at === 'pocket' ? sim.characters[place.who] : undefined;
+      if (holder) return holder.pose.asleep && meaning.take ? `${c.name} thinks ${holder.name} has it, and will try ${holder.sex === 'f' ? 'her' : 'his'} pocket while ${holder.sex === 'f' ? 'she' : 'he'} sleeps.` : `${c.name} thinks ${holder.name} has it, and will ask.`;
+      return `${c.name} thinks it is ${placeText(sim, place)}, and will look there first.`;
+    }
+    case 'tell-place': {
+      if (!awake(c)) return `${c.name} is asleep and will not hear.`;
+      if (!trusts) return `${c.name} no longer believes the Voice.`;
+      const item = sim.items[meaning.item]!;
+      const has = item.place.at === 'pocket' && item.place.who === c.id;
+      if (has || meaning.person === c.id) return `${c.name} knows better.`;
+      const place = thinksAt(c, item, sim.tick);
+      const same = place !== null && (place.at === 'object' ? place.index === meaning.object : place.at === 'pocket' && place.who === meaning.person);
+      if (same) return `${c.name} knows that already.`;
+      const held = findBelief(c.beliefs, itemSubject(item.id), 'at');
+      return held && held.object !== 'gone' && confidenceNow(held, sim.tick) > c.voiceTrust ? `${c.name} knows better.` : `${c.name} will believe this.`;
+    }
     case 'mock':
       if (sim.characters[meaning.target]!.pose.asleep) return `${sim.characters[meaning.target]!.name} is asleep.`;
       return `${c.name} will go and make a joke at ${sim.characters[meaning.target]!.name}'s expense.`;

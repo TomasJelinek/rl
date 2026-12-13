@@ -1,4 +1,4 @@
-import type { PathStep } from '../path/astar.ts';
+import type { PathOptions, PathStep } from '../path/astar.ts';
 import { planRoute } from '../path/astar.ts';
 import type { TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
@@ -24,7 +24,7 @@ export function startWalk(
   const onStairs = c.activity === 'on-stairs' && c.route[0]?.via === 'stairs' ? c.route[0] : null;
   const from: TilePos = onStairs ? { level: onStairs.level, x: onStairs.x, y: onStairs.y } : tileOf(c);
 
-  const planned = planRoute(world, from, goals);
+  const planned = planRoute(world, from, goals, passOf(c));
   if (!planned) {
     emit('no-route', c, object ? { object: object.index } : {});
     return false;
@@ -46,6 +46,15 @@ export function startWalk(
   emit('set-out', c, object ? { object: object.index } : {});
   if (route.length === 0) arrive(world, c, emit);
   return true;
+}
+
+/**
+ * Which locked doors a walker plans to go through: one they locked themself,
+ * and those they take themselves to have the key to (section 6.2). Whether
+ * the key is really in their pocket they find out at the door.
+ */
+export function passOf(c: Character): PathOptions {
+  return { canPassLocked: (door) => door.lockedBy === c.id || (door.lockedBy === null && door.lock !== null && c.keysThought.includes(door.lock)) };
 }
 
 /**
@@ -91,8 +100,9 @@ export function stepWalk(world: World, c: Character, emit: Emit): void {
 
   if (next.via === 'door' && next.door !== undefined) {
     const door = world.doors[next.door]!;
-    if (door.state === 'locked') {
-      // Locked since the route was planned (a bathroom taken). Keys arrive in step 8; for now, stop.
+    const key = door.state === 'locked' && door.lockedBy === null && door.lock !== null && c.keys.includes(door.lock);
+    if (door.state === 'locked' && !key) {
+      // Locked since the route was planned (a bathroom taken), or the key is not in the pocket after all.
       // Someone on an errand then looks for another way round (life.ts).
       c.route = [];
       c.goal = null;
@@ -101,7 +111,18 @@ export function stepWalk(world: World, c: Character, emit: Emit): void {
       emit('no-route', c, { door: door.index });
       return;
     }
-    if (door.state === 'closed') {
+    if (key) {
+      // With the key: unlock, go through, and lock it again behind them.
+      if (c.activity !== 'opening-door') {
+        c.activity = 'opening-door';
+        c.wait = DOOR_OPEN_TICKS * 2;
+        return;
+      }
+      door.state = 'open';
+      c.openedDoor = door.index;
+      c.relock = true;
+      emit('door-opened', c, { door: door.index });
+    } else if (door.state === 'closed') {
       if (c.activity !== 'opening-door') {
         c.activity = 'opening-door';
         c.wait = DOOR_OPEN_TICKS;
@@ -127,10 +148,11 @@ export function stepWalk(world: World, c: Character, emit: Emit): void {
       // The debug character is tidy and closes doors behind them (section 6.1).
       const door = world.doors[c.openedDoor]!;
       if (door.state === 'open') {
-        door.state = 'closed';
+        door.state = c.relock ? 'locked' : 'closed';
         emit('door-closed', c, { door: door.index });
       }
       c.openedDoor = null;
+      c.relock = false;
     }
     if (c.route.length === 0) arrive(world, c, emit);
     else c.activity = 'walking';

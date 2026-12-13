@@ -19,6 +19,8 @@ import { playCues } from './talk/humour.ts';
 import { checkHomework } from './talk/intrigue.ts';
 import { forgetOldTalk } from './talk/moves.ts';
 import type { Cue, Deal, Nickname, Talk, Utterance } from './talk/types.ts';
+import { carried, createItems, moveItem, placeText, itemName, POCKETS, type Item, type ItemDef, type Place } from './things/items.ts';
+import { keyMissing, updateThings } from './things/quests.ts';
 import type { VoiceToken } from './voice/grammar.ts';
 import { answerAppeal, judge, setHidden, tellDeed, tellFact, updateVoice, voiceSays, type Appeal, type VoicePromise } from './voice/voice.ts';
 import type { DoorState, MapData, ObjectTypeDef, TilePos, WorldObject } from './world/types.ts';
@@ -54,7 +56,9 @@ export type Command =
   /** The Voice answers a character who turned to it (section 9.9). */
   | { type: 'answer'; appeal: number; choice: number }
   /** Putting a small thing out of sight, or back (section 9.8). */
-  | { type: 'hide'; object: number; hidden: boolean };
+  | { type: 'hide'; object: number; hidden: boolean }
+  /** The Voice moves a thing behind their backs: into a pocket, a cupboard, out of one (section 10.2). */
+  | { type: 'move-item'; item: number; place: Place };
 
 export type EventKind =
   | WalkEventKind
@@ -135,7 +139,23 @@ export type EventKind =
   | 'praised'
   | 'scolded'
   | 'appeal'
-  | 'appeal-ignored';
+  | 'appeal-ignored'
+  // Things and access (sections 6 and 10.2).
+  | 'took'
+  | 'gave'
+  | 'put'
+  | 'put-back'
+  | 'dropped'
+  | 'missed'
+  | 'returned'
+  | 'locked-up'
+  | 'unlocked'
+  | 'locked-out'
+  | 'let-in'
+  | 'climbed-in'
+  | 'slept-out'
+  | 'sneaked-out'
+  | 'punished';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -186,6 +206,15 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'prank-war',
   'promise-kept',
   'promise-broken',
+  // Things and access (step 8).
+  'missed',
+  'returned',
+  'locked-out',
+  'let-in',
+  'climbed-in',
+  'slept-out',
+  'sneaked-out',
+  'punished',
 ]);
 
 /**
@@ -249,6 +278,8 @@ export interface SimOptions {
   autonomy?: boolean;
   /** The language they speak. Without one they think and act the same, in silence. */
   language?: LanguagePack;
+  /** What the household owns and carries (section 10.2). */
+  belongings?: readonly ItemDef[];
 }
 
 const MAX_EVENTS = 500;
@@ -304,6 +335,8 @@ export class Sim {
   errandCount = 0;
   /** How often the Voice was told something against better knowledge. The log does not say which answers those were. */
   liesToVoice = 0;
+  /** Everything that is owned and carried (section 10.2). An item's id is its place in this list. */
+  readonly items: Item[] = [];
   /** Reports from the walking code. */
   readonly walkEmit: Emit = (kind, c, detail) => this.recordWalk(kind, c, detail);
 
@@ -342,6 +375,7 @@ export class Sim {
       }
       updateMood(c);
     });
+    if (options.belongings) createItems(this, options.belongings);
   }
 
   get date(): GameDate {
@@ -364,7 +398,10 @@ export class Sim {
     if (this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
     if (this.tick % TICKS_PER_GAME_HOUR === 0) this.hourly();
     if (this.cues.length > 0) playCues(this);
-    if (this.tick % TICKS_PER_GAME_MINUTE === 0) updateVoice(this);
+    if (this.tick % TICKS_PER_GAME_MINUTE === 0) {
+      updateVoice(this);
+      updateThings(this);
+    }
     for (const c of this.characters) {
       updateLife(this, c);
       stepWalk(this.world, c, this.walkEmit);
@@ -379,7 +416,7 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 7,
+      version: 8,
       tick: this.tick,
       rng: this.rng.state,
       wordRng: this.wordRng.state,
@@ -401,6 +438,8 @@ export class Sim {
       promises: structuredClone(this.promises),
       promiseCount: this.promiseCount,
       appeals: structuredClone(this.appeals),
+      items: structuredClone(this.items),
+      doorLocked: this.world.doors.map((d) => d.lock),
       appealCount: this.appealCount,
       errandCount: this.errandCount,
       liesToVoice: this.liesToVoice,
@@ -451,12 +490,14 @@ export class Sim {
   /** Once a game hour: the school day's homework, promises come due, and a clean slate each morning (section 10.1). */
   private hourly(): void {
     updateDeals(this);
+    // A punishment runs its two days, whatever the hour.
+    for (const c of this.characters) if (c.forbidden?.punished && this.tick >= c.forbidden.until) c.forbidden = null;
     const sinceMorning = this.tick % TICKS_PER_DAY;
     if (sinceMorning === 0) {
       // A new day: yesterday's homework and yesterday's "no" are over.
       for (const c of this.characters) {
         c.homework = 'none';
-        c.forbidden = null;
+        if (!c.forbidden?.punished) c.forbidden = null;
         if (c.beliefs.some((b) => b.relation === 'homework')) c.beliefs = c.beliefs.filter((b) => b.relation !== 'homework');
         forgetOldTalk(c, this.tick);
       }
@@ -557,6 +598,20 @@ export class Sim {
       case 'answer':
         answerAppeal(this, command.appeal, command.choice);
         break;
+      case 'move-item': {
+        const item = this.items[command.item];
+        const place = command.place;
+        if (!item) break;
+        if (place.at === 'pocket' && !this.characters[place.who]) break;
+        // Pockets hold only so much, whoever fills them.
+        if (place.at === 'pocket' && !(item.place.at === 'pocket' && item.place.who === place.who) && carried(this, this.characters[place.who]!).length >= POCKETS) break;
+        if (place.at === 'object' && !this.world.objects[place.index]?.type.holds) break;
+        if (place.at === 'floor' && !this.world.isWalkable(place.level, place.x, place.y)) break;
+        // Nobody sees it go: where they think it is stays as it was.
+        moveItem(this, item, place);
+        this.record('told', this.characters[item.owner ?? 0]!, `The Voice moved ${itemName(this, item)}: it is ${placeText(this, place)} now.`, {});
+        break;
+      }
       case 'hide': {
         const object = this.world.objects[command.object];
         if (!object || !object.type.small) break;
@@ -692,6 +747,8 @@ export class Sim {
   private recordWalk(kind: WalkEventKind, c: Character, detail: { door?: number; object?: number }): void {
     const object = detail.object === undefined ? null : this.world.objects[detail.object]!;
     const door = detail.door === undefined ? null : this.world.doors[detail.door]!;
+    // At a door they thought they had the key to: the key is gone (section 6.2).
+    if (kind === 'no-route' && door && door.lock !== null && door.lockedBy === null && c.keysThought.includes(door.lock)) keyMissing(this, c, door.lock);
     let text: string;
     switch (kind) {
       case 'set-out':

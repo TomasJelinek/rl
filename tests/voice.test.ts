@@ -212,7 +212,7 @@ describe('the Voice bar: guided typing (design 9.2)', () => {
     }
     expect(finished).toBe(3000);
     expect([...kinds].sort()).toEqual(['ask', 'command', 'promise', 'tell']);
-    expect([...meanings].sort()).toEqual(['ask', 'do', 'do-to', 'go', 'mock', 'pass-on', 'promise', 'tell']);
+    expect([...meanings].sort()).toEqual(['ask', 'do', 'do-to', 'fetch', 'give', 'go', 'mock', 'pass-on', 'promise', 'put', 'tell', 'tell-place']);
   });
 
   it('what is put together by typing letters is understood too', () => {

@@ -136,13 +136,14 @@ export const NOVAK_HOUSE: MapData = {
   ],
 
   doors: [
-    { id: 'front-door', name: 'Front door', level: 0, x: 8, y: 12, side: 'S' },
-    { id: 'back-door', name: 'Back door', level: 0, x: 6, y: 3, side: 'N' },
-    { id: 'garden-door', name: 'Garden door', level: 0, x: 14, y: 10, side: 'E' },
+    { id: 'front-door', name: 'Front door', level: 0, x: 8, y: 12, side: 'S', lock: 'house' },
+    { id: 'back-door', name: 'Back door', level: 0, x: 6, y: 3, side: 'N', lock: 'house' },
+    { id: 'garden-door', name: 'Garden door', level: 0, x: 14, y: 10, side: 'E', lock: 'house' },
     { id: 'kitchen-door', name: 'Kitchen door', level: 0, x: 6, y: 6, side: 'S' },
     { id: 'toilet-door', name: 'Toilet door', level: 0, x: 4, y: 7, side: 'E' },
     { id: 'study-door', name: 'Study door', level: 0, x: 5, y: 9, side: 'N' },
-    { id: 'shed-door', name: 'Shed door', level: 0, x: 19, y: 2, side: 'S' },
+    // Viktor keeps the rocket shed locked: it is not for the children.
+    { id: 'shed-door', name: 'Shed door', level: 0, x: 19, y: 2, side: 'S', state: 'locked', lock: 'shed' },
     { id: 'parents-door', name: "Parents' bedroom door", level: 1, x: 5, y: 6, side: 'S' },
     { id: 'bathroom-door', name: 'Bathroom door', level: 1, x: 9, y: 6, side: 'S' },
     { id: 'ema-door', name: "Ema's door", level: 1, x: 12, y: 6, side: 'S' },

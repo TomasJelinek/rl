@@ -8,6 +8,7 @@
  *   npm run balance -- --days 1 --seed 1 --talk          (everything that was said)
  */
 import { ADVERTS } from '../src/data/actions.ts';
+import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
@@ -28,7 +29,7 @@ const seed = arg('seed', 1);
 const showChronicle = process.argv.includes('--chronicle');
 const showTalk = process.argv.includes('--talk');
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS });
 
 interface Report {
   ticksBy: Map<string, number>;
@@ -101,6 +102,9 @@ console.log(`  Said: ${sim.characters.map((c) => `${c.name} ×${wordsBy[c.id]}`)
 const n = (kind: Parameters<typeof sim.countOf>[0]): number => sim.countOf(kind);
 console.log(`  Truth and lies: deeds ×${sim.deedCount} (secret still ×${sim.deeds.filter((d) => !sim.characters.some((c) => c.id !== d.by && c.beliefs.some((b) => b.subject === `deed:${d.id}` && b.object === String(d.by)))).length}), cases ×${n('case')}, asked ×${n('asked')}, accused ×${n('accused')}, confessed ×${n('confessed')}, told off ×${n('told-off')}, unsolved ×${n('unsolved')}, lies found out ×${n('lie')}, gossip ×${n('gossip')}, blackmail ×${n('blackmail')}, told on ×${n('told-on')}`);
 console.log(`  The Voice: appeals ×${n('appeal')} (unanswered ×${n('appeal-ignored')}), said ×${n('voice')}, answered ×${n('answered')}, promises kept ×${n('promise-kept')}, broken ×${n('promise-broken')}, praised ×${n('praised')}, scolded ×${n('scolded')}; Trust in the Voice: ${sim.characters.map((c) => `${c.name} ${Math.round(c.voiceTrust)}`).join(', ')}`);
+console.log(
+  `  Things: locked up ×${n('locked-up')}, unlocked ×${n('unlocked')}, locked out ×${n('locked-out')}, let in ×${n('let-in')}, climbed in ×${n('climbed-in')}, slept out ×${n('slept-out')}, raids ×${n('sneaked-out')}, put back ×${n('put-back')}, punished ×${n('punished')}, missed ×${n('missed')}, taken ×${n('took')}, given ×${n('gave')}, dropped ×${n('dropped')}, returned ×${n('returned')}; carried: ${sim.characters.map((c) => `${c.name} ${sim.items.filter((i) => i.place.at === 'pocket' && i.place.who === c.id).map((i) => i.icon).join('') || '-'}`).join(', ')}; lying about ×${sim.items.filter((i) => i.place.at === 'floor').length}`,
+);
 console.log(`  Humour: jokes ×${n('joke')}, laughs ×${n('laughed')}, offended ×${n('offended')}, sided ×${n('sided')}, running jokes ×${n('running-joke')}, prank wars ×${n('prank-war')}, nicknames: ${sim.nicknames.map((k) => `${k.name} (${sim.characters[k.of]!.name}${k.stuck ? ', stuck' : ''})`).join(', ') || 'none'}`);
 if (showTalk) {
   console.log('\n##### What was said');

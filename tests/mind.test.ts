@@ -869,7 +869,9 @@ describe('a week with minds', () => {
       expect(Object.keys(c.recall.routine).length, c.name).toBeGreaterThan(0);
       // Beliefs are kept only of what is out of the ordinary: a handful, not one per object.
       // Who did what is kept apart: one belief per deed, at most.
-      expect(c.beliefs.filter((b) => b.relation !== 'by').length).toBeLessThan(12);
+      // Where their things are is kept apart too: one belief per thing they know of.
+      expect(c.beliefs.filter((b) => b.relation !== 'by' && b.relation !== 'at').length).toBeLessThan(12);
+      expect(c.beliefs.filter((b) => b.relation === 'at').length).toBeLessThanOrEqual(sim.items.length);
       expect(c.beliefs.filter((b) => b.relation === 'by').length).toBeLessThanOrEqual(sim.deeds.length);
       // One belief per matter.
       const matters = new Set(c.beliefs.map((b) => `${b.subject}/${b.relation}`));

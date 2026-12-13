@@ -39,7 +39,7 @@ export type FloorType =
   | 'grass'
   | 'path';
 
-/** Who may enter (section 6.3). Stored now, enforced from step 8. */
+/** Who may enter (section 6.3). */
 export type AccessRule = 'public' | 'household' | 'private' | 'staff' | 'forbidden-to-some';
 
 // ---------------------------------------------------------------------------
@@ -83,6 +83,8 @@ export interface DoorData extends EdgeRef {
   id: string;
   name: string;
   state?: DoorState;
+  /** The lock it has (section 6.2): whoever carries a key that opens this lock can pass it locked. */
+  lock?: string;
 }
 
 /**
@@ -151,6 +153,12 @@ export interface ObjectTypeDef {
   stock?: number;
   /** Small enough to be put out of sight by the Voice: a guitar, the toys (section 9.8). */
   small?: boolean;
+  /** Things can be kept in it: a sideboard, a wardrobe, under the flowers (section 10.2). */
+  holds?: boolean;
+  /** It is kept locked, and this is its lock: the liquor cabinet (section 6.1). */
+  lock?: string;
+  /** Not for the children (section 6.3). */
+  adultsOnly?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +193,8 @@ export interface Door {
   state: DoorState;
   /** The character who locked it from inside (a bathroom in use), or null. */
   lockedBy: number | null;
+  /** The lock it has, or null: a door with none can only be locked and unlocked by the Voice. */
+  lock: string | null;
   /** The two tiles the door joins. */
   a: TilePos;
   b: TilePos;

@@ -36,7 +36,9 @@ import { experience, faceFear, fearOf, foodSource, letDown, lookForItems, lookIn
 import { closeTalk, homeworkExpected, hurry, mutter, owesHomework, talkOf, updateDeals } from '../talk/conversation.ts';
 import { hearers, homeworkSubject, speak } from '../talk/speech.ts';
 import { bond, continueSocial, finishSocial, startSocial } from './social.ts';
-import { QUIET, startWalk, stopWalking } from './walk.ts';
+import { QUIET, passOf, startWalk, stopWalking } from './walk.ts';
+import { holdsKey } from '../things/items.ts';
+import { keyMissing, maybeDrop, questText, stepQuest } from '../things/quests.ts';
 import { findGone, voiceDone } from '../voice/voice.ts';
 
 /** How long an object that could not be reached is left alone. */
@@ -120,6 +122,8 @@ export function describe(sim: Sim, c: Character): string {
     if (task.phase === 'doing') return task.alone && action.alone ? action.alone.doing : fill(action.doing, name);
     return `going to ${lowerFirst(fill(action.label, name))}`;
   }
+  const quest = questText(sim, c);
+  if (quest) return quest;
   if (c.activity === 'on-stairs') return 'on the stairs';
   if (c.route.length > 0 || c.activity !== 'idle') return 'walking';
   return c.meltdown ? 'beside themself' : 'standing around';
@@ -218,6 +222,11 @@ export function updateLife(sim: Sim, c: Character): void {
 
   // --- Nothing in hand: decide, unless walking somewhere or told to wait.
   if (c.route.length > 0 || c.wait > 0 || c.activity !== 'idle') return;
+  // Something they are about that is not done at one object (things/quests.ts). A pressing need comes first, unless they are locked out.
+  if (c.quest) {
+    const pressed = sim.autonomy && c.quest.kind !== 'get-in' && c.quest.kind !== 'let-in' && c.quest.kind !== 'raid' && NEEDS.some((need) => c.alarms[need]);
+    if (!pressed && stepQuest(sim, c)) return;
+  }
   c.wandering = false;
   if (c.linger > 0) {
     // Just arrived where they were sent or strolled to: stand there for a bit,
@@ -349,7 +358,7 @@ function askLeave(sim: Sim, c: Character, object: WorldObject, action: ActionDef
 /** The homework is done: they know it, and so does whoever saw them at it. */
 function finishHomework(sim: Sim, c: Character): void {
   c.homework = 'done';
-  if (c.forbidden?.group === 'screen') c.forbidden = null;
+  if (c.forbidden?.group === 'screen' && !c.forbidden.punished) c.forbidden = null;
   const done = { subject: homeworkSubject(c.id), relation: 'homework', object: 'done', confidence: 100, source: SEEN, tick: sim.tick };
   learn(c.beliefs, { ...done }, sim.tick);
   for (const other of witnesses(sim, c)) learn(other.beliefs, { ...done }, sim.tick);
@@ -401,6 +410,8 @@ export function startTask(
   why: string,
 ): boolean {
   const world = sim.world;
+  // What is kept locked is for whoever has the key, or thinks so (section 6.1).
+  if (object.type.lock && !c.keysThought.includes(object.type.lock)) return false;
   // Nobody sets out for what they know to be broken. What broke unseen they find out when they get there (section 7).
   if (object.broken && !worksWhenBroken(action) && (commanded || thinksBroken(c, object, sim.tick))) return false;
   if (action.takes && action.takes.from !== object.type.id) {
@@ -461,7 +472,8 @@ export function whyNot(sim: Sim, c: Character, object: WorldObject, action: Acti
   if (object.broken && !worksWhenBroken(action)) return `${name} is broken`;
   const from = walkStart(c);
   // A door they locked themself (they are in the bathroom) will be unlocked as they leave.
-  const own = { canPassLocked: (door: { lockedBy: number | null }) => door.lockedBy === c.id };
+  if (object.type.lock && !c.keysThought.includes(object.type.lock)) return `${name} is locked`;
+  const own = passOf(c);
   const room = world.roomOf(object);
   if (room && bathroomTaken(room, c.id)) {
     const door = world.doorsOf(room)[0];
@@ -588,7 +600,7 @@ function caught(sim: Sim, c: Character, by: Character): void {
 function findSeat(sim: Sim, c: Character, object: WorldObject, types: readonly string[], from: TilePos): WorldObject | null {
   const world = sim.world;
   const room = world.roomOf(object);
-  const dist = distanceMap(world, from);
+  const dist = distanceMap(world, from, passOf(c));
   let best: WorldObject | null = null;
   let bestDistance = Infinity;
   for (const other of world.objects) {
@@ -635,6 +647,13 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
   if (object.hidden) {
     endTask(sim, c, false);
     findGone(sim, c, object);
+    return;
+  }
+  if (object.type.lock && !holdsKey(c, object.type.lock)) {
+    // Locked, and the key is not in the pocket after all.
+    endTask(sim, c, false);
+    sim.record('refused', c, `${c.name} found ${the(object.type.name)} locked.`, { object: object.index });
+    keyMissing(sim, c, object.type.lock, { object: object.index, action: action.id });
     return;
   }
   see(sim, c, object);
@@ -835,6 +854,8 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
   c.recent[key] = (c.recent[key] ?? 0) + 1;
   // Something done: what praise would be for, and what the Voice may have promised something for.
   voiceDone(sim, c, object, action);
+  // A run shakes the pockets.
+  if (action.id === 'jog') maybeDrop(sim, c, 0.06);
 
   if (action === CLEAN) {
     object.dirt = 0;
@@ -881,7 +902,7 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     if (action.hobby) progressWish(sim, c, action, task.totalTicks / TICKS_PER_GAME_HOUR);
     if (action.duty === 'homework') finishHomework(sim, c);
     // The hour at the screen they bargained for is up: now for their side of it.
-    if (action.group === 'screen' && owesHomework(sim, c)) c.forbidden = { group: 'screen', until: nextMorning(sim) };
+    if (action.group === 'screen' && owesHomework(sim, c) && !c.forbidden?.punished) c.forbidden = { group: 'screen', until: nextMorning(sim) };
     if (action.leaves) {
       // What is left over is put away: into a store in the same room, or on the same floor, or any.
       const stores = world.objects.filter((o) => o.type.id === action.leaves!.type);
@@ -913,7 +934,7 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
 
 function nearestFree(sim: Sim, c: Character, typeId: string): WorldObject | null {
   const world = sim.world;
-  const dist = distanceMap(world, tileOf(c));
+  const dist = distanceMap(world, tileOf(c), passOf(c));
   let best: WorldObject | null = null;
   let bestDistance = Infinity;
   for (const other of world.objects) {
@@ -979,6 +1000,8 @@ function collapse(sim: Sim, c: Character): void {
   const text = `${c.name} fell asleep on the floor${room ? ` of ${the(room.name)}` : ''}.`;
   embarrass(sim, c, 'collapsed', { subject: person(c.id), verb: 'collapse', time: 'past' }, text, -22);
   sim.record('collapsed', c, text, {});
+  // Things fall out of pockets when someone goes down (section 10.2).
+  maybeDrop(sim, c, 0.4);
 }
 
 /** A bout of being sick (section 4.3). Not on the stairs. */
@@ -1050,7 +1073,7 @@ export function endMeltdown(sim: Sim, c: Character): void {
 function meltdownDecide(sim: Sim, c: Character): boolean {
   const meltdown = c.meltdown!;
   const world = sim.world;
-  const dist = distanceMap(world, tileOf(c));
+  const dist = distanceMap(world, tileOf(c), passOf(c));
   const reach = (object: WorldObject): number => {
     let best = Infinity;
     for (const t of object.useTiles) best = Math.min(best, dist[world.nodeId(t)]!);

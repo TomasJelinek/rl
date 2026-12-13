@@ -1242,3 +1242,12 @@ button:disabled {
   padding: 0 8px;
   font-size: 12px;
 }
+
+/* A lock on a locked door, a thing lying on the floor */
+.badge.mark {
+  font-size: 12px;
+  padding: 1px 2px;
+  background: rgba(42, 32, 26, 0.6);
+  border-color: transparent;
+  opacity: 0.9;
+}

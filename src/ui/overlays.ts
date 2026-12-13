@@ -51,6 +51,8 @@ export class Overlays {
   private readonly layer = el('div', 'overlays');
   private readonly bubbles = new Map<number, Bubble>();
   private readonly badges = new Map<number, HTMLElement>();
+  /** Small marks on the floor plan: a lock on a locked door, a thing lying about. */
+  private readonly marks = new Map<string, HTMLElement>();
   private readonly sim: Sim;
   private readonly view: GameView;
   private readonly speed: () => number;
@@ -197,6 +199,33 @@ export class Overlays {
       setText(badge, object.hidden ? '🫥' : `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
       badge.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
     }
+
+    // A door locked with a key (not a bathroom in use), and things lying about on the floor.
+    for (const door of sim.world.doors) {
+      const locked = door.state === 'locked' && door.lockedBy === null;
+      this.mark(`door:${door.index}`, '🔒', locked ? this.view.spotAnchor(door.level, (door.a.x + door.b.x) / 2 + 0.5, (door.a.y + door.b.y) / 2 + 0.5, 1.1) : null);
+    }
+    for (const item of sim.items) {
+      const place = item.place;
+      this.mark(`item:${item.id}`, item.icon, place.at === 'floor' ? this.view.spotAnchor(place.level, place.x + 0.5, place.y + 0.5, 0.15) : null);
+    }
+  }
+
+  /** Puts a small mark over a spot of the floor, or takes it away. */
+  private mark(key: string, icon: string, at: { x: number; y: number } | null): void {
+    let mark = this.marks.get(key);
+    if (!at) {
+      if (mark) mark.hidden = true;
+      return;
+    }
+    if (!mark) {
+      mark = el('div', 'badge mark');
+      this.marks.set(key, mark);
+      this.layer.append(mark);
+    }
+    mark.hidden = false;
+    setText(mark, icon);
+    mark.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 
   /** A bubble in the character's own colour (docs/design.md section 4.11). */

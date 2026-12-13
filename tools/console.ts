@@ -7,6 +7,7 @@
  * The Chronicle and conversations will print here as they arrive.
  */
 import { ADVERTS } from '../src/data/actions.ts';
+import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
@@ -25,7 +26,7 @@ const seed = arg('seed', 1);
 const showWalking = process.argv.includes('--walk');
 const WALKING = new Set(['set-out', 'arrived', 'door-opened', 'door-closed']);
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS });
 
 let printed = 0;
 let lastDay = 0;

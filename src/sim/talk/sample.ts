@@ -185,6 +185,27 @@ export function sampleThoughts(sim: Sim): Sample[] {
       add([{ act: 'Ask', kind: 'voice-where', tone: 'irritated', content: { subject: I, verb: 'find', object: find(['guitar', 'toys', 'game_console'][n % 3]!), mode: 'cannot' } }]);
       add([{ act: 'Ask', kind: 'voice-torn', content: { subject: I, verb: 'tell', object: third }, reason: { ...deed, subject: you } }]);
 
+      // Things lost and taken, and people locked out (sections 6.2, 10.2 and 13.4).
+      const things = sim.items.filter((i) => i.owner === null || i.owner === s.id || i.owner === l.id || i.owner === (third.kind === 'person' ? third.id : -1));
+      const item: Ref | null = things.length > 0 ? { kind: 'item', id: things[n % things.length]!.id } : null;
+      if (item) {
+        const lost: Clause = { subject: I, verb: 'find', object: item, mode: 'cannot' };
+        add([{ act: 'Ask', kind: 'where-item', content: lost }]);
+        add([{ act: 'Complain', kind: 'lost', tone: 'irritated', content: lost }], { alone: true });
+        add([{ act: 'Ask', kind: 'voice-where', tone: 'irritated', content: lost }], { alone: true });
+        add([{ act: 'Inform', content: { subject: third, verb: 'have', object: item } }]);
+        add([{ act: 'Inform', content: { subject: item, verb: 'be-in', object: find('sideboard') } }]);
+        add([{ act: 'Inform', content: { subject: I, verb: 'find', object: item, time: 'past' } }]);
+        add([{ act: 'Confess', kind: 'own-up', tone: 'ashamed', content: { subject: I, verb: 'take', object: item, time: 'past' } }]);
+        add([{ act: 'Accuse', tone: 'angry', content: { subject: you, verb: 'take', object: item, time: 'past' } }]);
+      }
+      add([{ act: 'Accuse', tone: 'angry', content: { subject: you, verb: 'get-into', object: find('liquor_cabinet'), time: 'past' } }]);
+      short('Refuse', 'mine');
+      short('Agree', 'here');
+      add([{ act: 'Request', kind: 'let-in', tone: 'irritated', content: say }], { alone: true });
+      add([{ act: 'Ask', kind: 'out-there', tone: n % 2 === 0 ? 'irritated' : 'neutral', content: say }]);
+      add([{ act: 'Refuse', kind: 'punish', tone: 'angry', content: { subject: you, verb: 'play', mode: 'is-not' } }]);
+
       // Jokes, each built from something real (section 8.6), and what comes of them.
       const mishaps: Clause[] = [...deeds, { subject: you, verb: 'burn', object: thing('the:food'), time: 'past' }, { subject: you, verb: 'drop', object: thing('the:plate'), time: 'past' }, { subject: you, verb: 'collapse', time: 'past' }];
       const mishap = mishaps[n % mishaps.length]!;

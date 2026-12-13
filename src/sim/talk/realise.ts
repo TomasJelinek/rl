@@ -186,6 +186,21 @@ class Wording {
       }
       case 'voice':
         return { text: 'the Voice', person: 3, plural: false, poss: 'its' };
+      case 'item': {
+        // A belonging: "my wallet", "your sweets", "Dad's shed key", "the spare key".
+        const item = this.sim.items[ref.id];
+        if (!item) return { text: 'something', person: 3, plural: false, poss: 'its' };
+        const plural = item.kind === 'sweets';
+        if (this.again(ref) || sameRef(ref, this.it)) return { text: plural ? (role === 'S' ? 'they' : 'them') : 'it', person: 3, plural, poss: plural ? 'their' : 'its' };
+        this.mentioned.push(ref);
+        const whose = item.owner === null ? null : this.sim.characters[item.owner];
+        let text = `the ${item.noun}`;
+        if (whose && whose.id === this.speaker.id) text = `my ${item.noun}`;
+        else if (whose && this.listener && whose.id === this.listener.id) text = `your ${item.noun}`;
+        else if (whose && this.again({ kind: 'person', id: whose.id })) text = `${whose.sex === 'f' ? 'her' : 'his'} ${item.noun}`;
+        else if (whose) text = `${this.kinOf(whose) ?? this.nameOf(whose)}'s ${item.noun}`;
+        return { text, person: 3, plural, poss: plural ? 'their' : 'its' };
+      }
       case 'object': {
         if (this.again(ref) || sameRef(ref, this.it)) return { text: 'it', person: 3, plural: false, poss: 'its' };
         this.mentioned.push(ref);

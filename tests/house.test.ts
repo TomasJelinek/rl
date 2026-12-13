@@ -4,6 +4,9 @@ import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { TICKS_PER_GAME_HOUR } from '../src/sim/core/calendar.ts';
 import { tileOf } from '../src/sim/agent/character.ts';
 import { findPath } from '../src/sim/path/astar.ts';
+
+/** With every key in the pocket: the shed is kept locked (section 6.2). */
+const KEYS = { canPassLocked: (): boolean => true };
 import type { Sim } from '../src/sim/sim.ts';
 import { sameTile } from '../src/sim/world/types.ts';
 import { World } from '../src/sim/world/world.ts';
@@ -64,9 +67,10 @@ describe('the Novak house map', () => {
     expect(world.edge(0, 8, 13, 'N').door?.id).toBe('front-door');
   });
 
-  it('starts with every door closed', () => {
+  it('starts with every door closed, and the shed locked', () => {
     expect(world.doors.length).toBe(11);
-    expect(world.doors.every((d) => d.state === 'closed')).toBe(true);
+    expect(world.doors.every((d) => d.state === (d.id === 'shed-door' ? 'locked' : 'closed'))).toBe(true);
+    expect(world.doors.filter((d) => d.lock === 'house').map((d) => d.id).sort()).toEqual(['back-door', 'front-door', 'garden-door']);
   });
 
   it('joins the three levels with stairs', () => {
@@ -84,7 +88,7 @@ describe('the Novak house map', () => {
     const bed = world.objects.find((o) => o.type.id === 'double_bed')!;
     const from = bed.useTiles[0]!;
     for (const object of world.objects) {
-      const path = findPath(world, from, object.useTiles);
+      const path = findPath(world, from, object.useTiles, KEYS);
       expect(path, `${object.type.name} at level ${object.level} (${object.x}, ${object.y})`).not.toBeNull();
     }
   });
@@ -95,7 +99,7 @@ describe('the Novak house map', () => {
       for (let y = 0; y < world.height; y++) {
         for (let x = 0; x < world.width; x++) {
           if (!world.isWalkable(level, x, y)) continue;
-          expect(findPath(world, from, [{ level, x, y }]), `level ${level} (${x}, ${y})`).not.toBeNull();
+          expect(findPath(world, from, [{ level, x, y }], KEYS), `level ${level} (${x}, ${y})`).not.toBeNull();
         }
       }
     }
@@ -171,7 +175,7 @@ describe('walking in the house', () => {
     const opened = sim.events.filter((e) => e.kind === 'door-opened').map((e) => sim.world.doors[e.door!]!.id);
     expect(opened).toEqual(['parents-door', 'kitchen-door']);
     expect(sim.events.filter((e) => e.kind === 'door-closed').length).toBe(2);
-    expect(sim.world.doors.every((d) => d.state === 'closed')).toBe(true);
+    expect(sim.world.doors.every((d) => d.state === (d.lock === 'shed' ? 'locked' : 'closed'))).toBe(true);
     expect(sim.events[sim.events.length - 1]!.text).toBe('Viktor reached the fridge.');
   });
 
@@ -253,7 +257,7 @@ describe('walking in the house', () => {
     sim.enqueue({ type: 'walk-to-tile', character: 0, target: sim.world.map.spawn });
     walkUntilDone(sim);
     expect(tileOf(c)).toEqual(sim.world.map.spawn);
-    expect(sim.world.doors.every((d) => d.state === 'closed')).toBe(true);
+    expect(sim.world.doors.every((d) => d.state === (d.lock === 'shed' ? 'locked' : 'closed'))).toBe(true);
   });
 
   it('stays put and says so when there is no way', () => {
