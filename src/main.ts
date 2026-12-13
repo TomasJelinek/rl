@@ -33,6 +33,8 @@ const hud = new Hud(ui, sim, view, ticker, {
   chronicleOpen: () => chronicle.isOpen,
 });
 const inspector = new Inspector(ui, sim, () => select(null), show);
+// In development only: a handle on the game from the browser's console.
+if (import.meta.env.DEV) Object.assign(window, { household: { sim, view, ticker } });
 const menu = new Menu(ui);
 
 /** Picks a character to look at and give orders to, or nobody. */

@@ -6,7 +6,33 @@ import { NOTABLE, type SimEvent } from '../src/sim/sim.ts';
 import { CHRONICLE_ICONS, chronicleDays, splitAtNames } from '../src/ui/chronicle.ts';
 import { moodWord, summary } from '../src/ui/inspector.ts';
 import { blips, pitchOf } from '../src/ui/voice.ts';
-import { STRESS_STEPS, TONE_ICONS, conditions, faceOf, listed, shameWord, speechBubble, stressWord, talkLines, whoLine } from '../src/ui/words.ts';
+import {
+  STRESS_STEPS,
+  TONE_ICONS,
+  attributeRows,
+  beliefLines,
+  caseLines,
+  conditions,
+  faceOf,
+  hobbyLine,
+  humourLines,
+  listed,
+  peopleRows,
+  personalityRows,
+  quirkLine,
+  secretLines,
+  shameWord,
+  speechBubble,
+  stressWord,
+  storyLine,
+  talkLines,
+  tasteLines,
+  whoLine,
+} from '../src/ui/words.ts';
+import type { Character } from '../src/sim/agent/character.ts';
+import { commit, learnCulprit, noticeBroken } from '../src/sim/mind/secrets.ts';
+import { SEEN } from '../src/sim/mind/beliefs.ts';
+import { wronged } from '../src/sim/mind/mind.ts';
 import { person, thing } from '../src/sim/mind/thought.ts';
 import { speak } from '../src/sim/talk/speech.ts';
 import { familySim, livingSim } from './helpers.ts';
@@ -269,5 +295,134 @@ describe('speech on the page', () => {
     // A long speech does not rattle on for ever.
     expect(blips('If I play for one hour, I will do it after, I promise, honestly, really.', 330, 'neutral').length).toBe(9);
     expect(blips('…', 220, 'neutral')).toEqual([]);
+  });
+});
+
+describe("the Inspector's three tabs in words (docs/design.md section 2.1)", () => {
+  /** The family with each in a room of their own, and Tom alone by the vase. */
+  function house(): { sim: ReturnType<typeof familySim>; family: [Character, Character, Character, Character] } {
+    const sim = familySim(1, false);
+    const family = sim.characters as [Character, Character, Character, Character];
+    const put = (c: Character, level: number, x: number, y: number): void => {
+      c.level = level;
+      c.height = level;
+      c.x = x + 0.5;
+      c.y = y + 0.5;
+      c.prevX = c.x;
+      c.prevY = c.y;
+      c.prevHeight = level;
+      c.route = [];
+      c.goal = null;
+      c.needs = fullNeeds();
+    };
+    put(family[0], -1, 8, 9);
+    put(family[1], 1, 6, 5);
+    put(family[2], 1, 13, 4);
+    put(family[3], 0, 12, 10);
+    return { sim, family };
+  }
+
+  it('lays out the character sheet: eight attributes, seven sliders, tastes, hobbies and quirks', () => {
+    const { family } = house();
+    const [viktor, hana, , tom] = family;
+    const attributes = attributeRows(tom);
+    expect(attributes.map((a) => a.label)).toEqual(['Strength', 'Agility', 'Endurance', 'Intelligence', 'Charisma', 'Willpower', 'Creativity', 'Perception']);
+    for (const a of attributes) {
+      expect(a.value).toBeGreaterThanOrEqual(1);
+      expect(a.value).toBeLessThanOrEqual(10);
+    }
+    const sliders = personalityRows(tom);
+    expect(sliders.map((p) => p.label)).toEqual(['Extraversion', 'Neatness', 'Activity', 'Playfulness', 'Kindness', 'Calm', 'Curiosity']);
+    // A word only where they are far to one side.
+    expect(sliders.find((p) => p.label === 'Neatness')).toMatchObject({ value: 15, word: 'messy' });
+    expect(sliders.find((p) => p.label === 'Activity')!.word).toBe('restless');
+    expect(sliders.find((p) => p.label === 'Kindness')!.word).toBe('');
+    expect(tasteLines(viktor)).toEqual(['Likes sausages and a cooked meal', 'Cannot stand leftovers']);
+    expect(tasteLines(hana)[1]).toBe('Cannot stand anything out of the bin');
+    expect(hobbyLine(viktor).startsWith('rocketry 95 · tinkering 90')).toBe(true);
+    expect(quirkLine(tom)).toBe('prankster · daredevil');
+    expect(quirkLine(hana)).toBe('');
+  });
+
+  it('says what kind of joker they are, where it hurts, and what the family calls them', () => {
+    const { sim, family } = house();
+    const [viktor, , ema, tom] = family;
+    expect(humourLines(sim, viktor)[0]).toMatch(/^Dad jokes · wit \d+ \((sharp|fair|slow on the uptake)\)$/);
+    expect(humourLines(sim, ema)[0]).toMatch(/^A tease · wit \d+ \(sharp\)$/);
+    expect(humourLines(sim, tom)).toContain('Sore spots: the flood');
+    // A nickname that was only tried, then one that stuck.
+    sim.nicknames.push({ of: tom.id, by: ema.id, name: 'Captain Flood', from: 'flooded', laughs: 0, stuck: false, tick: sim.tick });
+    expect(humourLines(sim, tom)).toContain('Ema has tried calling them Captain Flood');
+    sim.nicknames[0]!.stuck = true;
+    expect(humourLines(sim, tom)).toContain('Known as Captain Flood (Ema coined it)');
+    ema.jokes['callback:flooded:3'] = { times: 3, laughs: 2, last: sim.tick, running: true };
+    expect(humourLines(sim, ema).at(-1)).toBe('Has a running joke');
+  });
+
+  it('lists everyone they know, with the memory behind the feeling', () => {
+    const { sim, family } = house();
+    const [viktor, hana, ema, tom] = family;
+    const rows = peopleRows(sim, hana);
+    expect(rows.map((r) => r.name)).toEqual(['Viktor', 'Ema', 'Tom']);
+    expect(rows.map((r) => r.role)).toEqual(['spouse', 'child', 'child']);
+    expect(rows[0]).toMatchObject({ id: viktor.id, affinity: 60, trust: 70, because: '' });
+    // A wrong not yet settled shows in the word and in the line under it.
+    wronged(sim, tom, ema, 'teased', -40, 'Ema called Tom Captain Flood.');
+    tom.relations[ema.id]!.affinity = -20;
+    tom.relations[ema.id]!.trust = 35.4;
+    const row = peopleRows(sim, tom).find((r) => r.id === ema.id)!;
+    expect(row.word.endsWith(', sore')).toBe(true);
+    expect(row.because).toBe('Ema called Tom Captain Flood. Not settled.');
+    expect(row).toMatchObject({ role: 'sibling', affinity: -20, trust: 35 });
+  });
+
+  it('shows a secret, who could be told, and what becomes of it once they are', () => {
+    const { sim, family } = house();
+    const [viktor, hana, ema, tom] = family;
+    for (const c of family) expect(storyLine(sim, c)).toBe(`${c.job}.`);
+    const vase = sim.world.objects.find((o) => o.type.id === 'vase')!;
+    vase.broken = true;
+    const deed = commit(sim, tom, 'broke', vase);
+
+    expect(storyLine(sim, tom)).toBe('Schoolboy. Hopes nobody finds out who broke the vase.');
+    // The parents would mind; his sister would not, so there is nobody else to tell.
+    expect(secretLines(sim, tom)).toEqual([{ deed: deed.id, culprit: tom.id, text: 'Broke the vase. Nobody knows.', tell: [{ id: viktor.id, name: 'Viktor' }, { id: hana.id, name: 'Hana' }] }]);
+    for (const other of [viktor, hana, ema]) expect(secretLines(sim, other)).toEqual([]);
+
+    // Ema saw it after all: now she holds his secret, and he knows somebody knows.
+    learnCulprit(sim, ema, deed, tom.id, SEEN, 100);
+    expect(secretLines(sim, tom)[0]!.text).toBe('Broke the vase. Only Ema knows.');
+    expect(secretLines(sim, ema)).toEqual([{ deed: deed.id, culprit: tom.id, text: 'Knows that Tom broke the vase.', tell: [{ id: viktor.id, name: 'Viktor' }, { id: hana.id, name: 'Hana' }] }]);
+    expect(storyLine(sim, ema)).toBe('Schoolgirl. Knows that Tom broke the vase, and has not told.');
+    expect(beliefLines(sim, ema)).toContain('Tom broke the vase (saw it)');
+
+    // The player gives it away to Hana, as the button in the Mind tab does.
+    sim.enqueue({ type: 'tell-deed', character: hana.id, deed: deed.id, culprit: tom.id });
+    sim.step();
+    expect(beliefLines(sim, hana)).toContain('Tom broke the vase (the Voice said so)');
+    expect(sim.events.at(-1)!.text).toBe('The Voice told Hana that Tom broke the vase.');
+    // Somebody who minds knows: it is a secret no longer, for him or for her.
+    expect(secretLines(sim, tom)).toEqual([]);
+    expect(secretLines(sim, ema)).toEqual([]);
+    expect(storyLine(sim, tom)).toBe('Schoolboy.');
+  });
+
+  it('shows what someone is looking into, and whom they have in mind', () => {
+    const { sim, family } = house();
+    const [, hana, ema, tom] = family;
+    const vase = sim.world.objects.find((o) => o.type.id === 'vase')!;
+    vase.broken = true;
+    const deed = commit(sim, tom, 'broke', vase);
+    expect(caseLines(sim, hana)).toEqual([]);
+    // Hana comes down and finds it.
+    noticeBroken(sim, hana, vase);
+    expect(hana.cases.map((k) => k.deed)).toEqual([deed.id]);
+    expect(caseLines(sim, hana)).toHaveLength(1);
+    expect(caseLines(sim, hana)[0]).toMatch(/^Who broke the vase\? (No idea yet|Suspects (Tom|Ema|Viktor))\.$/);
+    expect(storyLine(sim, hana)).toMatch(/^Nurse\. (Wants to know who broke the vase|Suspects (Tom|Ema|Viktor) of breaking the vase)\.$/);
+    // Somebody tells her it was Ema: wrong, and marked as such for the player.
+    learnCulprit(sim, hana, deed, ema.id, { kind: 'told', by: tom.id }, 70);
+    expect(beliefLines(sim, hana)).toContain('Ema broke the vase (Tom said so) — mistaken');
+    expect(caseLines(sim, hana)[0]).toContain('Has asked Tom.');
   });
 });

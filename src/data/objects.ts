@@ -28,6 +28,8 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'game_console', name: 'Game console', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 2 },
   { id: 'bookshelf', name: 'Bookshelf', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'stereo', name: 'Stereo', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
+  // Hana's grandmother's vase, on its own little stand. One knock and it is in pieces.
+  { id: 'vase', name: 'Vase', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, fragile: true },
   // Bathroom and toilet
   { id: 'toilet', name: 'Toilet', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   { id: 'shower', name: 'Shower', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },

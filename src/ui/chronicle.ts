@@ -34,6 +34,21 @@ export const CHRONICLE_ICONS: Partial<Record<EventKind, string>> = {
   deal: '🤝',
   'deal-kept': '✅',
   'deal-broken': '💔',
+  deed: '🤫',
+  case: '🕵️',
+  'told-off': '☝️',
+  accused: '🫵',
+  confessed: '😔',
+  unsolved: '❓',
+  lie: '🤥',
+  gossip: '🗣️',
+  blackmail: '💰',
+  'told-on': '📣',
+  sided: '🛡️',
+  offended: '😤',
+  nickname: '🏷️',
+  'running-joke': '🔁',
+  'prank-war': '⚔️',
 };
 
 /** How many lines the panel shows: the newest ones. The rest stay in the simulation. */

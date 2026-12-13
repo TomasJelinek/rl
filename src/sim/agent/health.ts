@@ -7,6 +7,8 @@ import { energyState, type Character, type SicknessKind } from './character.ts';
 import { addShame, addStress, react, witnesses } from './feelings.ts';
 import { addMoodlet, retch } from './life.ts';
 import type { Need } from './needs.ts';
+import { commit, embarrass } from '../mind/secrets.ts';
+import { person, thing } from '../mind/thought.ts';
 
 interface SicknessInfo {
   /** "Tom has ..." */
@@ -127,11 +129,13 @@ export function rollMishap(sim: Sim, c: Character, object: WorldObject, kind: Mi
     case 'burn':
       object.dirt = Math.min(100, object.dirt + 50);
       addMoodlet(sim, c, { id: 'burnt', label: 'burnt the food', value: -6, hours: 3 });
+      embarrass(sim, c, 'burnt', { subject: person(c.id), verb: 'burn', object: thing('the:food'), time: 'past' }, `${c.name} burnt the food.`, -22);
       sim.record('mishap', c, `${c.name} burnt the food on ${name}.`, { object: object.index });
       break;
     case 'drop':
       object.dirt = Math.min(100, object.dirt + 45);
       addMoodlet(sim, c, { id: 'dropped', label: 'dropped the plate', value: -3, hours: 2 });
+      embarrass(sim, c, 'dropped', { subject: person(c.id), verb: 'drop', object: thing('the:plate'), time: 'past' }, `${c.name} dropped the plate.`, -22);
       sim.record('mishap', c, `${c.name} dropped the plate. Food everywhere.`, { object: object.index });
       break;
     case 'flood': {
@@ -139,6 +143,8 @@ export function rollMishap(sim: Sim, c: Character, object: WorldObject, kind: Mi
       for (const other of sim.world.objects) if (sim.world.roomOf(other) === room) other.dirt = Math.min(100, other.dirt + 35);
       addMoodlet(sim, c, { id: 'flood', label: 'flooded the bathroom', value: -5, hours: 3 });
       sim.record('mishap', c, `${c.name} let ${name} run over. The bathroom is under water.`, { object: object.index });
+      // Whoever wades in next will want to know who did that (section 8.5).
+      commit(sim, c, 'flooded', object, undefined, false);
       break;
     }
     case 'shock':

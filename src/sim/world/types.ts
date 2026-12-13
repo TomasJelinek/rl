@@ -143,6 +143,8 @@ export interface ObjectTypeDef {
   wallMounted?: boolean;
   /** Can break with use, and then needs a repair. */
   breakable?: boolean;
+  /** Breaks at a knock, and can be knocked over in passing: a vase. */
+  fragile?: boolean;
   /** How many people can use it at once: two in a double bed, three on the sofa. Default 1. */
   capacity?: number;
   /** How many portions of food it holds when full (a fridge). */

@@ -170,6 +170,16 @@ const BUILDERS: Record<string, Builder> = {
       }
     }
   },
+  vase(g) {
+    // A tall blue vase on a slim stand, with a few dried stems.
+    box(g, WOOD_DARK, 0.36, 0.62, 0.36, 0, 0, -0.22);
+    box(g, WOOD, 0.44, 0.04, 0.44, 0, 0.62, -0.22);
+    cyl(g, 0x3f6f9f, 0.1, 0.06, 0, 0.66, -0.22, 10);
+    cyl(g, 0x4a86b8, 0.16, 0.26, 0, 0.72, -0.22, 10);
+    cyl(g, 0x3f6f9f, 0.08, 0.14, 0, 0.98, -0.22, 10);
+    cyl(g, 0xe6d7b5, 0.1, 0.03, 0, 1.12, -0.22, 10);
+    for (const [x, z, h] of [[-0.04, -0.2, 0.34], [0.05, -0.24, 0.42], [0, -0.26, 0.28]] as const) box(g, 0x8a7a4a, 0.015, h, 0.015, x, 1.14, z);
+  },
   stereo(g) {
     box(g, WOOD_DARK, 0.5, 0.5, 0.4, 0, 0, -0.24);
     box(g, DARK, 0.42, 0.14, 0.34, 0, 0.5, -0.24);

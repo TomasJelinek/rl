@@ -31,6 +31,8 @@ export const NOVAKS: readonly PersonDef[] = [
     ],
     // A man of few words, most of them about engines.
     speech: { register: 'rough', pet: ['proper', 'Right'], catchphrase: 'It only needs a new gasket', catchWhen: ['repair', 'tinkering', 'rocketry'], pitch: 150 },
+    // Dad jokes, and he will not hear a word against the rocket.
+    humour: { style: 'dad', sore: ['catchphrase'] },
     // Monday, 06:00: just out of bed.
     needs: { hunger: 45, thirst: 50, bladder: 30, bowel: 55, energy: 94, hygiene: 55, fun: 60, social: 62 },
   },
@@ -54,6 +56,8 @@ export const NOVAKS: readonly PersonDef[] = [
     skills: { cooking: 7, handiness: 3 },
     // Warm, quick, and always one step ahead of the mess.
     speech: { pet: ['lovely', 'sweetie'], catchphrase: 'Chop chop', catchWhen: ['hurry'], pitch: 262 },
+    // Dry, and proud of her cooking.
+    humour: { style: 'dry', sore: ['burnt'] },
     family: { Viktor: 'spouse', Ema: 'child', Tom: 'child' },
     fears: [{ id: 'filthy-kitchen', label: 'a filthy kitchen', room: 'kitchen', filthy: true }],
     wishes: [
@@ -84,6 +88,8 @@ export const NOVAKS: readonly PersonDef[] = [
     skills: { cooking: 2, handiness: 2 },
     family: { Viktor: 'parent', Hana: 'parent', Tom: 'sibling' },
     speech: { pet: ['literally', 'whatever'], catchphrase: 'I am not even joking', catchWhen: ['insist'], pitch: 330 },
+    // Teases, and cannot stand being called lazy.
+    humour: { style: 'teasing', sore: ['lazy'] },
     // Her fear, the school report being read, comes with school (step 9).
     wishes: [
       { hobby: 'games', label: 'beat the final boss', hours: 5 },
@@ -111,6 +117,8 @@ export const NOVAKS: readonly PersonDef[] = [
     skills: { cooking: 0, handiness: 1 },
     family: { Viktor: 'parent', Hana: 'parent', Ema: 'sibling' },
     speech: { pet: ['awesome', 'super'], catchphrase: 'Ghost hunters never give up', catchWhen: ['ghosts'], pitch: 466 },
+    // Silly, and a prankster; anything that went wrong is "not his fault".
+    humour: { style: 'pranks', sore: ['flooded'] },
     // He hunts ghosts down there by day, and will not set foot in it after dark.
     fears: [{ id: 'cellar-night', label: 'the cellar at night', room: 'cellar', night: true }],
     wishes: [

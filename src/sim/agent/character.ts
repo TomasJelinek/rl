@@ -1,5 +1,6 @@
 import type { Belief } from '../mind/beliefs.ts';
 import type { Recall } from '../mind/memory.ts';
+import type { Case } from '../mind/secrets.ts';
 import type { PathStep } from '../path/astar.ts';
 import type { Register } from '../talk/lexicon.ts';
 import type { TilePos } from '../world/types.ts';
@@ -152,6 +153,33 @@ export interface SpeechDef {
   pitch?: number;
 }
 
+/** The kinds of joke someone makes, and likes best in others (section 8.6). */
+export type HumourStyle = 'silly' | 'teasing' | 'sarcastic' | 'dry' | 'pranks' | 'self-mocking' | 'mean' | 'dad';
+
+/** A sense of humour: the style is chosen at creation; wit and thick skin are read off the rest of them. */
+export interface HumourDef {
+  style: HumourStyle;
+  /** Topics that always hurt: a failing ("lazy"), a kind of mishap ("flooded"), "catchphrase". */
+  sore: string[];
+}
+
+/** How a joke has gone so far, for the one who makes it. */
+export interface JokeUse {
+  times: number;
+  laughs: number;
+  last: number;
+  /** Told more than once and laughed at: a family gag now (section 8.6, running jokes). */
+  running?: boolean;
+}
+
+/** What they saw of someone: where, and when. */
+export interface Sighting {
+  tick: number;
+  room: string;
+  /** Not seen with their own eyes: who said so. */
+  by?: number;
+}
+
 /** What is being said right now: the bubble over a head (section 8.7). */
 export interface Saying {
   text: string;
@@ -194,6 +222,7 @@ export interface PersonDef {
   /** What their hobbies can set them wanting. */
   wishes?: WishDef[];
   speech?: SpeechDef;
+  humour?: HumourDef;
   /** Needs at the start of the game. */
   needs: Needs;
 }
@@ -347,6 +376,26 @@ export interface Character {
   /** 0–100: how far they take the Voice at its word. It falls when the Voice is caught out (section 9.4). */
   voiceTrust: number;
 
+  // --- Truth, lies and humour (sections 8.5 and 8.6)
+  /** What they are trying to get to the bottom of: who broke the vase. */
+  cases: Case[];
+  /** Where they saw each of the others lately, oldest first: what an alibi is checked against. */
+  seenAt: Record<number, Sighting[]>;
+  /** The room they are in, and when they last left each room: what happened there since, they did not see. */
+  inRoom: string | null;
+  leftRoom: Record<string, number>;
+  /** A deed of someone else's they mean to tell a parent about, and until when. */
+  tellOn: { deed: number; until: number } | null;
+  /** A deed of their own they mean to own up to, and until when. */
+  ownUp: { deed: number; until: number } | null;
+  humour: HumourDef;
+  /** Every joke they have made, by its material, and how it went: a joke goes stale, or becomes a family gag. */
+  jokes: Record<string, JokeUse>;
+  /** The jokes made at their expense, by material: how often they laughed along, how often it hurt. */
+  butt: Record<string, { laughed: number; hurt: number; snapped?: boolean }>;
+  /** What they have learnt hurts each of the others, by character id. */
+  soreSpots: Record<number, string[]>;
+
   // --- How they talk (section 8)
   speech: SpeechDef;
   /** Words picked up beyond their years, from what they overheard. */
@@ -456,6 +505,16 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     wishes: (def.wishes ?? []).map((wish) => ({ ...wish })),
     desires: [],
     voiceTrust: START_VOICE_TRUST,
+    cases: [],
+    seenAt: {},
+    inRoom: null,
+    leftRoom: {},
+    tellOn: null,
+    ownUp: null,
+    humour: { style: def.humour?.style ?? 'silly', sore: [...(def.humour?.sore ?? [])] },
+    jokes: {},
+    butt: {},
+    soreSpots: {},
     speech: { ...def.speech, pet: [...(def.speech?.pet ?? [])] },
     words: [],
     spoken: [],

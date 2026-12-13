@@ -218,6 +218,7 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
   bookshelf: [
     { id: 'read', label: 'Read a book', doing: 'reading a book', icon: '📖', minutes: 45, effects: { fun: 40 }, seat: SEATS, hobby: 'reading', group: 'hobby' },
   ],
+  vase: [{ id: 'admire', label: 'Admire the vase', doing: 'admiring the vase', icon: '🏺', minutes: 4, effects: { fun: 3 }, pose: 'stand', autonomous: false }],
   stereo: [
     { id: 'listen', label: 'Listen to music', doing: 'listening to music', icon: '🎵', minutes: 30, effects: { fun: 36 }, seat: SEATS, hobby: 'music' },
     { id: 'dance', label: 'Dance', doing: 'dancing', icon: '💃', minutes: 15, effects: { fun: 40, energy: -6, hygiene: -4 }, pose: 'stand', hobby: 'dancing', active: true },

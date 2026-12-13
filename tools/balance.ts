@@ -98,6 +98,9 @@ for (const entry of sim.chronicle) counts.set(entry.kind, (counts.get(entry.kind
 console.log(`  ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ×${n}`).join(', ') || 'nothing'}`);
 console.log(`  Not in the Chronicle: no-route ×${sim.countOf('no-route')}, refused ×${sim.countOf('refused')}, chats ×${sim.countOf('chat')}`);
 console.log(`  Said: ${sim.characters.map((c) => `${c.name} ×${wordsBy[c.id]}`).join(', ')}; deals ×${sim.countOf('deal')}, kept ×${sim.countOf('deal-kept')}, broken ×${sim.countOf('deal-broken')}, leave given ×${sim.countOf('allowed')}, refused ×${sim.countOf('forbade')}, homework ×${sim.countOf('homework')}, words learnt ×${sim.countOf('learnt') + sim.countOf('word')}`);
+const n = (kind: Parameters<typeof sim.countOf>[0]): number => sim.countOf(kind);
+console.log(`  Truth and lies: deeds ×${sim.deedCount} (secret still ×${sim.deeds.filter((d) => !sim.characters.some((c) => c.id !== d.by && c.beliefs.some((b) => b.subject === `deed:${d.id}` && b.object === String(d.by)))).length}), cases ×${n('case')}, asked ×${n('asked')}, accused ×${n('accused')}, confessed ×${n('confessed')}, told off ×${n('told-off')}, unsolved ×${n('unsolved')}, lies found out ×${n('lie')}, gossip ×${n('gossip')}, blackmail ×${n('blackmail')}, told on ×${n('told-on')}`);
+console.log(`  Humour: jokes ×${n('joke')}, laughs ×${n('laughed')}, offended ×${n('offended')}, sided ×${n('sided')}, running jokes ×${n('running-joke')}, prank wars ×${n('prank-war')}, nicknames: ${sim.nicknames.map((k) => `${k.name} (${sim.characters[k.of]!.name}${k.stuck ? ', stuck' : ''})`).join(', ') || 'none'}`);
 if (showTalk) {
   console.log('\n##### What was said');
   for (const line of transcript) console.log(line);

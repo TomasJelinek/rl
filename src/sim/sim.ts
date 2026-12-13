@@ -8,6 +8,7 @@ import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE, dateAtTick, 
 import { confidenceNow, subjectOfObject } from './mind/beliefs.ts';
 import { Concepts } from './mind/concepts.ts';
 import { fearOf, forgetEmpty } from './mind/mind.ts';
+import { CERTAIN, deedOf, deedText, learnCulprit, mended, type Deed } from './mind/secrets.ts';
 import { objectRef, person, type Clause, type Thought } from './mind/thought.ts';
 import { Rng } from './core/rng.ts';
 import { fill, lowerFirst, the } from './core/text.ts';
@@ -15,7 +16,10 @@ import { startWalk, stepWalk, type Emit, type WalkEventKind } from './agent/walk
 import { updateDeals } from './talk/conversation.ts';
 import { Language, type LanguagePack } from './talk/pack.ts';
 import { stance, takeIn } from './talk/speech.ts';
-import type { Deal, Fact, Talk, Utterance } from './talk/types.ts';
+import { playCues } from './talk/humour.ts';
+import { checkHomework } from './talk/intrigue.ts';
+import { forgetOldTalk } from './talk/moves.ts';
+import type { Cue, Deal, Fact, Nickname, Talk, Utterance } from './talk/types.ts';
 import type { DoorState, MapData, ObjectTypeDef, TilePos } from './world/types.ts';
 import { World } from './world/world.ts';
 
@@ -38,7 +42,9 @@ export type Command =
    * (section 9.4): that it works, that it holds food, or that it has some
    * particular `item` in it ("there is a cake in the fridge").
    */
-  | { type: 'tell'; character: number; object: number; relation: 'works' | 'holds' | 'has'; value: boolean; item?: string };
+  | { type: 'tell'; character: number; object: number; relation: 'works' | 'holds' | 'has'; value: boolean; item?: string }
+  /** The Voice tells a character who did something: a secret revealed, or a lie planted (sections 8.5 and 9.4). */
+  | { type: 'tell-deed'; character: number; deed: number; culprit: number };
 
 export type EventKind =
   | WalkEventKind
@@ -90,7 +96,26 @@ export type EventKind =
   | 'deal'
   | 'deal-kept'
   | 'deal-broken'
-  | 'homework';
+  | 'homework'
+  // Truth, lies and humour (sections 8.5 and 8.6).
+  | 'deed'
+  | 'case'
+  | 'asked'
+  | 'told-off'
+  | 'accused'
+  | 'confessed'
+  | 'unsolved'
+  | 'lie'
+  | 'gossip'
+  | 'blackmail'
+  | 'told-on'
+  | 'sided'
+  | 'joke'
+  | 'laughed'
+  | 'offended'
+  | 'nickname'
+  | 'running-joke'
+  | 'prank-war';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -124,6 +149,21 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'deal',
   'deal-kept',
   'deal-broken',
+  'deed',
+  'case',
+  'told-off',
+  'accused',
+  'confessed',
+  'unsolved',
+  'lie',
+  'gossip',
+  'blackmail',
+  'told-on',
+  'sided',
+  'offended',
+  'nickname',
+  'running-joke',
+  'prank-war',
 ]);
 
 /**
@@ -224,6 +264,15 @@ export class Sim {
   /** Promises not yet kept or broken (section 8.4). */
   readonly deals: Deal[] = [];
   dealCount = 0;
+  /** What was done that someone would be blamed for: the truth of it (section 8.5). The player sees every secret. */
+  readonly deeds: Deed[] = [];
+  deedCount = 0;
+  /** The things that break at a knock, by object index. */
+  readonly fragile: number[];
+  /** Names earned from deeds (section 8.6). */
+  readonly nicknames: Nickname[] = [];
+  /** Lines waiting for their moment: answers called across a room. */
+  readonly cues: Cue[] = [];
   /** Reports from the walking code. */
   readonly walkEmit: Emit = (kind, c, detail) => this.recordWalk(kind, c, detail);
 
@@ -237,6 +286,7 @@ export class Sim {
     this.world = new World(options.map, options.objectTypes);
     this.catalog = new ActionCatalog(options.objectTypes, options.adverts);
     this.concepts = new Concepts(this.world, this.catalog, options.objectTypes);
+    this.fragile = this.world.objects.filter((o) => o.type.fragile).map((o) => o.index);
     this.autonomy = options.autonomy ?? true;
     const claims = new Map<number, number>();
     const spawned = new Set<number>();
@@ -282,6 +332,7 @@ export class Sim {
     for (const command of this.queue.splice(0)) this.apply(command);
     if (this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
     if (this.tick % TICKS_PER_GAME_HOUR === 0) this.hourly();
+    if (this.cues.length > 0) playCues(this);
     for (const c of this.characters) {
       updateLife(this, c);
       stepWalk(this.world, c, this.walkEmit);
@@ -296,7 +347,7 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 5,
+      version: 6,
       tick: this.tick,
       rng: this.rng.state,
       wordRng: this.wordRng.state,
@@ -311,6 +362,10 @@ export class Sim {
       dealCount: this.dealCount,
       said: this.said.map((u) => ({ ...u, heard: [...u.heard] })),
       saidCount: this.saidCount,
+      deeds: structuredClone(this.deeds),
+      deedCount: this.deedCount,
+      nicknames: structuredClone(this.nicknames),
+      cues: structuredClone(this.cues),
     };
   }
 
@@ -365,12 +420,15 @@ export class Sim {
         c.homework = 'none';
         c.forbidden = null;
         if (c.beliefs.some((b) => b.relation === 'homework')) c.beliefs = c.beliefs.filter((b) => b.relation !== 'homework');
+        forgetOldTalk(c, this.tick);
       }
     }
     // Home from school at three, with homework. (School itself comes in step 9.)
     if (sinceMorning === 9 * TICKS_PER_GAME_HOUR && !this.date.isWeekend) {
       for (const c of this.characters) if (c.stage === 'teen') c.homework = 'due';
     }
+    // Eight in the evening: a parent may look in the schoolbag.
+    if (sinceMorning === 14 * TICKS_PER_GAME_HOUR) checkHomework(this);
   }
 
   /** How often an event of this kind has happened since the start. */
@@ -461,7 +519,10 @@ export class Sim {
         const object = this.world.objects[command.object];
         if (!object) break;
         if (command.dirt !== undefined) object.dirt = Math.max(0, Math.min(100, command.dirt));
-        if (command.broken !== undefined) object.broken = command.broken;
+        if (command.broken !== undefined) {
+          object.broken = command.broken;
+          if (!command.broken) mended(this, object);
+        }
         if (command.stock !== undefined && object.type.stock) object.stock = Math.max(0, Math.min(object.type.stock, command.stock));
         if (command.items !== undefined && object.type.stock) {
           object.items = {};
@@ -493,6 +554,16 @@ export class Sim {
         const knowsBetter = held.kind === 'contrary' && held.belief !== null && confidenceNow(held.belief, this.tick) > c.voiceTrust;
         const believes = !knowsBetter && takeIn(this, c, fact, { kind: 'voice' }, c.voiceTrust);
         this.record('told', c, `The Voice told ${c.name} that ${claim}.${believes ? '' : ` ${c.name} knows better.`}`, { object: object.index });
+        break;
+      }
+      case 'tell-deed': {
+        const c = this.characters[command.character];
+        const deed = deedOf(this, command.deed);
+        const culprit = this.characters[command.culprit];
+        if (!c || !deed || !culprit) break;
+        // Nobody is told by a voice that they did what they know they did not, or talked out of what they saw.
+        const believes = culprit !== c && c.id !== deed.by && learnCulprit(this, c, deed, culprit.id, { kind: 'voice' }, Math.min(CERTAIN - 1, c.voiceTrust));
+        this.record('told', c, `The Voice told ${c.name} that ${culprit.name} ${deedText(this, deed)}.${believes ? '' : ` ${c.name} knows better.`}`, { person: culprit.id });
         break;
       }
     }

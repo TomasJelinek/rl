@@ -37,6 +37,12 @@ export interface Memory {
   clause?: Clause;
   /** A wrong done to the one remembering it, not yet settled: it still stings in full. */
   open?: boolean;
+  /** The deed it is a memory of (section 8.5), by its id. */
+  deed?: number;
+  /** Kept as a story, not as a feeling: it does not colour how they see the person. A mishap seen, a tale heard. */
+  light?: boolean;
+  /** How many times the story changed on its way to them (section 8.5, gossip drifts). */
+  drift?: number;
   /** How it was settled, once it was. A settled wrong stays in memory but no longer stings. */
   settled?: 'apology' | 'made-up' | 'paid-back' | 'forgiven';
 }
@@ -74,7 +80,7 @@ export function routineKey(what: string, other: number | null): string {
  * to a count. Returns the stored memory, or null if it was merged.
  */
 export function remember(recall: Recall, memory: Memory, owner: number): Memory | null {
-  if (Math.abs(memory.weight) <= SIGNIFICANT) {
+  if (Math.abs(memory.weight) <= SIGNIFICANT && !memory.light) {
     // The other person in it, from the owner's point of view.
     const other = memory.actor !== null && memory.actor !== owner ? memory.actor : memory.target !== owner ? memory.target : null;
     const key = routineKey(memory.what, other);
@@ -136,6 +142,7 @@ export function attitude(recall: Recall, other: number, owner: number, affinity:
   let score = affinity * 0.5;
   let grievance: Memory | null = null;
   for (const m of about) {
+    if (m.light) continue;
     // What the other did counts in full; what the owner did to them weighs on the owner much less.
     const share = m.actor === other ? 1 : 0.25;
     score += feeling(m, tick) * share * 0.5;
@@ -148,7 +155,7 @@ export function attitude(recall: Recall, other: number, owner: number, affinity:
   else if (score >= 0) word = 'easy';
   else if (score >= -25) word = 'cool';
   else word = score < -50 ? 'hostile' : 'cold';
-  return { word, score, because: grievance ?? about[0] ?? null, grievance };
+  return { word, score, because: grievance ?? about.find((m) => !m.light) ?? null, grievance };
 }
 
 /** Settles every open wrong one person holds against another. Returns how many there were. */

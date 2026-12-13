@@ -84,6 +84,8 @@ export interface Thought {
    * "permission" or a "favour". Not part of the meaning the listener takes in.
    */
   kind?: string;
+  /** A name to call someone by, coined in this language and kept as it was coined: a nickname (section 8.6). */
+  name?: string;
 }
 
 export function person(id: number): Ref {

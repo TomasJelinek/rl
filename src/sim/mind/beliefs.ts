@@ -20,7 +20,9 @@ export type BeliefSource =
   /** Was told by the Voice. */
   | { kind: 'voice' }
   /** Took a dream for real (section 7.1). */
-  | { kind: 'dream' };
+  | { kind: 'dream' }
+  /** Worked it out from what adds up (section 8.5): nobody said so, and nobody saw. */
+  | { kind: 'guess' };
 
 export interface Belief {
   /** What it is about: "object:12", "person:2", "room:kitchen". */
@@ -62,6 +64,8 @@ export function findBelief(beliefs: readonly Belief[], subject: string, relation
  * heard fades from the start.
  */
 export function confidenceNow(belief: Belief, tick: number): number {
+  // Who did what is about the past: it does not go stale as the state of a thing does.
+  if (belief.relation === 'by') return belief.confidence;
   const age = Math.max(0, tick - belief.tick);
   const grace = belief.source.kind === 'seen' ? TICKS_PER_DAY : 0;
   const fading = Math.min(1, Math.max(0, age - grace) / STALE_AFTER);

@@ -888,6 +888,131 @@ button:disabled {
   padding: 6px 0;
 }
 
+/* --- The Inspector's four pages, and the tabs that turn to them. */
+.inspector .tabs {
+  display: flex;
+  gap: 3px;
+}
+.inspector .tab {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.inspector .page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.inspector .page[hidden] {
+  display: none;
+}
+.inspector .sheet,
+.inspector .people {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* Eight attributes in two columns: the name, a short bar, the number. */
+.inspector .attributes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8px;
+  row-gap: 1px;
+}
+.attributes .gauge-name {
+  flex: 1;
+  width: auto;
+}
+.attributes .bar {
+  flex: 0 0 28px;
+}
+.attributes .need-value {
+  width: 14px;
+}
+.gauge-name {
+  width: 88px;
+  white-space: nowrap;
+}
+/* Always there, so that the bars line up whether or not there is a word. */
+.gauge-word {
+  width: 74px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar .fill.trait {
+  background: #8fa9c9;
+}
+.bar .fill.trust {
+  background: #c9b26a;
+}
+.bar .fill.low {
+  background: #d9534a;
+}
+
+/* One of the people they know. */
+.known {
+  --who: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 5px;
+  border-top: 2px solid var(--panel-edge);
+}
+.known:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.known-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.known-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: bold;
+  color: color-mix(in srgb, var(--who) 55%, #fff);
+}
+.known-name:hover {
+  text-decoration: underline;
+}
+.known-role {
+  font-size: 12px;
+  color: var(--muted);
+}
+.known .need-name,
+.known .gauge-name {
+  width: 52px;
+}
+.known-because {
+  font-size: 12px;
+  line-height: 1.35;
+  font-style: italic;
+  color: var(--muted);
+}
+
+/* A secret, with the buttons that give it away. */
+.mind-line.secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+.mind-line.secret span {
+  flex: 1 1 100%;
+}
+.inspector .tell {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
 /* --- The Mind part of the Inspector. */
 .mind-label {
   margin-top: 4px;

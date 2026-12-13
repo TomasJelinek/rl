@@ -3,12 +3,40 @@ import { describe } from '../sim/agent/life.ts';
 import { CRITICAL, NEEDS, NEED_INFO, type Need } from '../sim/agent/needs.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
-import { STRESS_STEPS, conditions, shameWord, stressWord, whoLine, attitudeWord, beliefLines, desireLines, fearLines, memoryLines, reasoningLine, talkLines } from './words.ts';
+import {
+  STRESS_STEPS,
+  attributeRows,
+  beliefLines,
+  caseLines,
+  conditions,
+  desireLines,
+  fearLines,
+  hobbyLine,
+  humourLines,
+  memoryLines,
+  peopleRows,
+  personalityRows,
+  quirkLine,
+  reasoningLine,
+  secretLines,
+  shameWord,
+  storyLine,
+  stressWord,
+  talkLines,
+  tasteLines,
+} from './words.ts';
 
-/** How many of the options a character weighed are shown. */
-/** How often the Mind part is read again, in real milliseconds. */
+/** How often the slow parts (the story line and the three tabs) are read again, in real milliseconds. */
 const MIND_REFRESH = 400;
+/** How many of the options a character weighed are shown. */
 const SHOWN_OPTIONS = 3;
+/** How many memories the Mind tab lists. */
+const SHOWN_MEMORIES = 8;
+
+/** The front page and the three tabs of section 2.1. */
+const TABS = ['now', 'character', 'people', 'mind'] as const;
+type Tab = (typeof TABS)[number];
+const TAB_NAMES: Record<Tab, string> = { now: 'Now', character: 'Character', people: 'People', mind: 'Mind' };
 
 /** A word for a mood between -100 and +100. */
 export function moodWord(mood: number): string {
@@ -49,18 +77,24 @@ interface Meter {
   word: HTMLElement;
 }
 
-interface RelationRow {
-  fill: HTMLElement;
-  value: HTMLElement;
-}
-
 /**
- * The Inspector's front page (docs/design.md section 2.1): who this is, what they
- * are doing and why, their needs, their mood, Stress and Shame, how they stand
- * with the others, and what they just weighed. It only reads the simulation.
+ * The Inspector (docs/design.md section 2.1). Above everything: who this is and
+ * one sentence about what is on their mind. Then four pages, one shown at a time:
  *
- * Every section folds away at a click on its heading, and the panel scrolls
- * if it is still taller than the window.
+ *   Now        what they are doing and why, needs, mood, Stress and Shame,
+ *              and the options they just weighed
+ *   Character  attributes, personality, quirks, hobbies, tastes, skills,
+ *              desires, fears and sense of humour
+ *   People     everyone they know: Affinity, Trust, an attitude in a word,
+ *              and the memory that explains it
+ *   Mind       what they are thinking, looking into, hiding, believing and
+ *              remembering, and what was said last
+ *
+ * It only reads the simulation, but for one thing: the player sees every secret
+ * and can reveal it, which goes in as a command like any other.
+ *
+ * Sections fold away at a click on their heading, and the panel scrolls if it
+ * is still taller than the window.
  */
 export class Inspector {
   private readonly box = el('div', 'inspector panel');
@@ -81,15 +115,19 @@ export class Inspector {
   private readonly stress: Meter;
   private readonly shame: Meter;
   private readonly reasons = el('div', 'reasons');
-  private readonly family = el('div', 'family');
-  private readonly relations = new Map<number, RelationRow>();
   private readonly options = el('div', 'options');
+  private readonly sheet = el('div', 'sheet');
+  private readonly people = el('div', 'people');
   private readonly mind = el('div', 'mind');
   private readonly talk = el('div', 'talk');
+  private readonly pages = new Map<Tab, HTMLElement>();
+  private readonly tabs = new Map<Tab, HTMLButtonElement>();
+  private tab: Tab = 'now';
   private lastTalk = '';
-  private readonly roles = new Map<number, { span: HTMLElement; role: string }>();
+  private lastSheet = '';
+  private lastPeople = '';
   private lastMind = '';
-  private mindAt = -Infinity;
+  private slowAt = -Infinity;
   private shownFor = -1;
   private lastStates = '';
   private lastReasons = '';
@@ -135,20 +173,32 @@ export class Inspector {
     const feelings = el('div', 'feelings');
     feelings.append(this.mood, this.stress.row, this.shame.row, this.reasons);
 
-    this.box.append(
-      header,
-      this.hook,
-      how,
-      now,
-      section('Needs', needs),
-      section('Mood', feelings),
-      section('Family', this.family),
-      section('Mind', this.mind),
-      section('Talk', this.talk),
-      section('Weighed just now', this.options),
-    );
+    const bar = el('div', 'tabs');
+    for (const tab of TABS) {
+      const button = el('button', 'tab', TAB_NAMES[tab]);
+      button.addEventListener('click', () => this.show(tab));
+      this.tabs.set(tab, button);
+      bar.append(button);
+    }
+
+    this.pages.set('now', page(how, now, section('Needs', needs), section('Mood', feelings), section('Weighed just now', this.options)));
+    this.pages.set('character', page(this.sheet));
+    this.pages.set('people', page(this.people));
+    this.pages.set('mind', page(this.mind, section('Talk', this.talk)));
+
+    this.box.append(header, this.hook, bar, ...this.pages.values());
+    this.show('now');
     this.box.hidden = true;
     root.append(this.box);
+  }
+
+  /** Turns to one of the four pages. The page stays as the player moves from one person to the next. */
+  private show(tab: Tab): void {
+    this.tab = tab;
+    for (const [name, button] of this.tabs) button.classList.toggle('on', name === tab);
+    for (const [name, box] of this.pages) box.hidden = name !== tab;
+    // Read it now, not at the next slow turn.
+    this.slowAt = -Infinity;
   }
 
   /** Shows the character with this id, or hides the panel for null. Called every frame. */
@@ -167,10 +217,22 @@ export class Inspector {
       this.head.style.background = css(c.look.skin);
       this.hair.style.background = css(c.look.hair);
       setText(this.name, `${c.name} ${c.surname}`);
-      setText(this.about, `${c.age} · ${c.job}`);
-      setText(this.hook, whoLine(c));
-      this.buildFamily(c);
+      // The job is the first word of the story line below.
+      setText(this.about, `${c.age} years old`);
+      this.slowAt = -Infinity;
     }
+
+    // What changes slowly, and costs a little to read: a few times a second is plenty.
+    const clock = performance.now();
+    if (clock - this.slowAt >= MIND_REFRESH) {
+      this.slowAt = clock;
+      setText(this.hook, storyLine(this.sim, c));
+      if (this.tab === 'character') this.showSheet(c);
+      else if (this.tab === 'people') this.showPeople(c);
+      else if (this.tab === 'mind') this.showMind(c);
+    }
+    if (this.tab === 'mind') this.showTalk(c);
+    if (this.tab !== 'now') return;
 
     setText(this.sentence, summary(c));
     // Only when they apply: a meltdown, an illness, too much or too little energy.
@@ -222,63 +284,6 @@ export class Inspector {
       );
     }
 
-    for (const [id, row] of this.relations) {
-      const affinity = Math.round(c.relations[id]?.affinity ?? 0);
-      // The bar starts in the middle: liking grows to the right, dislike to the left.
-      row.fill.style.left = `${affinity >= 0 ? 50 : 50 + affinity / 2}%`;
-      row.fill.style.width = `${Math.abs(affinity) / 2}%`;
-      const state = affinity < 0 ? 'fill cold' : 'fill';
-      if (row.fill.className !== state) row.fill.className = state;
-      setText(row.value, signed(affinity));
-    }
-
-    // The mind changes slowly, and reading it costs a little: a few times a second is plenty.
-    const now = performance.now();
-    if (now - this.mindAt >= MIND_REFRESH) {
-      this.mindAt = now;
-      for (const [id, role] of this.roles) setText(role.span, `${role.role} · ${attitudeWord(this.sim, c, this.sim.characters[id]!)}`);
-      const parts: [string, string[]][] = [
-        ['Wants', desireLines(c)],
-        ['Dreads', fearLines(c)],
-        ['Believes', beliefLines(this.sim, c)],
-        ['Remembers', memoryLines(this.sim, c)],
-      ];
-      const thinking = reasoningLine(this.sim, c);
-      if (thinking) parts.push(['Thinking', [thinking]]);
-      const mindKey = parts.map(([label, lines]) => `${label}:${lines.join(';')}`).join('|');
-      if (mindKey !== this.lastMind) {
-        this.lastMind = mindKey;
-        const rows: HTMLElement[] = [];
-        for (const [label, lines] of parts) {
-          if (lines.length === 0) continue;
-          rows.push(el('div', 'mind-label', label));
-          for (const line of lines) rows.push(el('div', 'mind-line', line));
-        }
-        if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
-        this.mind.replaceChildren(...rows);
-      }
-    }
-
-    // What they said and heard last: the newest at the bottom, as in a chat.
-    const lines = talkLines(this.sim, c);
-    const talkKey = `${c.id}:${lines.length}:${lines[lines.length - 1]?.id ?? -1}`;
-    if (talkKey !== this.lastTalk) {
-      this.lastTalk = talkKey;
-      if (lines.length === 0) this.talk.replaceChildren(el('div', 'option none', 'Not a word yet.'));
-      else {
-        this.talk.replaceChildren(
-          ...lines.map((line) => {
-            const row = el('div', line.overheard ? 'talk-line overheard' : 'talk-line');
-            const who = el('span', 'talk-who', line.name);
-            who.style.color = css(this.sim.characters[line.speaker]!.color);
-            row.title = `${line.clock} · ${line.name}${line.to ? ` to ${line.to}` : ', to nobody'}${line.overheard ? ' (overheard)' : ''}`;
-            row.append(who, el('span', 'talk-text', line.text));
-            return row;
-          }),
-        );
-      }
-    }
-
     const shown = c.options.slice(0, SHOWN_OPTIONS);
     const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.person}:${task?.action}`;
     if (optionsKey !== this.lastOptions) {
@@ -297,40 +302,191 @@ export class Inspector {
     }
   }
 
-  /** One row for each of the others: name in their colour, what they are to this person, and how well liked. */
-  private buildFamily(c: Character): void {
-    this.relations.clear();
-    this.roles.clear();
-    this.mindAt = -Infinity;
-    const rows: HTMLElement[] = [];
-    for (const other of this.sim.characters) {
-      const relation = c.relations[other.id];
-      if (!relation) continue;
-      const row = el('button', 'relation');
-      row.title = `Show ${other.name}`;
-      row.style.setProperty('--who', css(other.color));
-      const bar = el('div', 'bar affinity');
-      const fill = el('div', 'fill');
-      const value = el('div', 'need-value');
-      bar.append(fill);
-      const role = el('span', 'relation-role', relation.role);
-      this.roles.set(other.id, { span: role, role: relation.role });
-      row.append(el('span', 'relation-name', other.name), role, bar, value);
-      row.addEventListener('click', () => this.onPick(other.id));
-      this.relations.set(other.id, { fill, value });
-      rows.push(row);
+  /** The Character tab: what they are made of. It hardly changes, so it is built again only when it does. */
+  private showSheet(c: Character): void {
+    const attributes = attributeRows(c);
+    const personality = personalityRows(c);
+    const skills: [string, number][] = [
+      ['Cooking', c.skills.cooking],
+      ['Handiness', c.skills.handiness],
+    ];
+    const lists: [string, string[]][] = [
+      ['Quirks', c.quirks.length > 0 ? [quirkLine(c)] : []],
+      ['Hobbies', Object.keys(c.hobbies).length > 0 ? [hobbyLine(c)] : []],
+      ['Tastes', tasteLines(c)],
+      ['Wants', desireLines(c)],
+      ['Dreads', fearLines(c)],
+      ['Humour', humourLines(this.sim, c)],
+    ];
+    const key = [
+      c.id,
+      attributes.map((a) => a.value).join(','),
+      personality.map((p) => Math.round(p.value)).join(','),
+      skills.map(([, value]) => value.toFixed(1)).join(','),
+      lists.map(([label, lines]) => `${label}:${lines.join(';')}`).join('|'),
+    ].join('#');
+    if (key === this.lastSheet) return;
+    this.lastSheet = key;
+
+    const grid = el('div', 'attributes');
+    for (const a of attributes) grid.append(gauge(a.label, a.value * 10, String(a.value)));
+    const sliders = el('div', 'sliders');
+    for (const p of personality) sliders.append(gauge(p.label, p.value, String(Math.round(p.value)), p.word || ' '));
+    const skillBox = el('div', 'sliders');
+    for (const [label, value] of skills) skillBox.append(gauge(label, value * 10, Number.isInteger(value) ? String(value) : value.toFixed(1), ' '));
+
+    const rows: HTMLElement[] = [section('Attributes', grid), section('Personality', sliders), section('Skills', skillBox)];
+    for (const [label, lines] of lists) {
+      if (lines.length === 0) continue;
+      rows.push(section(label, linesBox(lines)));
     }
-    if (rows.length === 0) rows.push(el('div', 'option none', 'Nobody yet.'));
-    this.family.replaceChildren(...rows);
+    this.sheet.replaceChildren(...rows);
+  }
+
+  /** The People tab: one block for each of the others. A click on a name shows that person. */
+  private showPeople(c: Character): void {
+    const rows = peopleRows(this.sim, c);
+    const key = `${c.id}#${rows.map((r) => `${r.id}:${r.affinity}:${r.trust}:${r.word}:${r.because}`).join('|')}`;
+    if (key === this.lastPeople) return;
+    this.lastPeople = key;
+    if (rows.length === 0) {
+      this.people.replaceChildren(el('div', 'option none', 'Nobody yet.'));
+      return;
+    }
+    this.people.replaceChildren(
+      ...rows.map((r) => {
+        const other = this.sim.characters[r.id]!;
+        const box = el('div', 'known');
+        box.style.setProperty('--who', css(other.color));
+        const head = el('div', 'known-head');
+        const name = el('button', 'known-name', r.name);
+        name.title = `Show ${r.name}`;
+        name.addEventListener('click', () => this.onPick(r.id));
+        head.append(name, el('span', 'known-role', `${r.role} · ${r.word}`));
+
+        // Affinity runs from -100 to +100, so its bar starts in the middle: liking grows to the right, dislike to the left.
+        const affinity = el('div', 'meter');
+        const bar = el('div', 'bar affinity');
+        const fill = el('div', r.affinity < 0 ? 'fill cold' : 'fill');
+        fill.style.left = `${r.affinity >= 0 ? 50 : 50 + r.affinity / 2}%`;
+        fill.style.width = `${Math.abs(r.affinity) / 2}%`;
+        bar.append(fill);
+        affinity.append(el('div', 'need-name', 'Affinity'), bar, el('div', 'need-value', signed(r.affinity)));
+
+        box.append(head, affinity, gauge('Trust', r.trust, String(r.trust), '', r.trust < 40 ? 'fill low' : 'fill trust'));
+        if (r.because) box.append(el('div', 'known-because', r.because));
+        return box;
+      }),
+    );
+  }
+
+  /** The Mind tab: what they think, look into, hide, believe and remember. */
+  private showMind(c: Character): void {
+    const thinking = reasoningLine(this.sim, c);
+    const secrets = secretLines(this.sim, c);
+    const parts: [string, string[]][] = [
+      ['Thinking', thinking ? [thinking] : []],
+      ['Looking into', caseLines(this.sim, c)],
+      ['Believes', beliefLines(this.sim, c)],
+      ['Remembers', memoryLines(this.sim, c, SHOWN_MEMORIES)],
+    ];
+    const key = [
+      c.id,
+      secrets.map((s) => `${s.deed}:${s.text}:${s.tell.map((t) => t.id).join(',')}`).join(';'),
+      parts.map(([label, lines]) => `${label}:${lines.join(';')}`).join('|'),
+    ].join('#');
+    if (key === this.lastMind) return;
+    this.lastMind = key;
+
+    const rows: HTMLElement[] = [];
+    const add = (label: string, lines: string[]): void => {
+      if (lines.length === 0) return;
+      rows.push(el('div', 'mind-label', label));
+      for (const line of lines) rows.push(el('div', 'mind-line', line));
+    };
+    add(parts[0]![0], parts[0]![1]);
+    add(parts[1]![0], parts[1]![1]);
+    if (secrets.length > 0) {
+      rows.push(el('div', 'mind-label', 'Secrets'));
+      for (const secret of secrets) {
+        const row = el('div', 'mind-line secret');
+        row.append(el('span', '', secret.text));
+        // The player sees every secret and can reveal it (section 2.1): the Voice tells whoever would mind.
+        for (const to of secret.tell) {
+          const tell = el('button', 'tell', `tell ${to.name}`);
+          tell.title = `The Voice tells ${to.name} who did it`;
+          tell.addEventListener('click', () => this.sim.enqueue({ type: 'tell-deed', character: to.id, deed: secret.deed, culprit: secret.culprit }));
+          row.append(tell);
+        }
+        rows.push(row);
+      }
+    }
+    add(parts[2]![0], parts[2]![1]);
+    add(parts[3]![0], parts[3]![1]);
+    if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
+    this.mind.replaceChildren(...rows);
+  }
+
+  /** What they said and heard last: the newest at the bottom, as in a chat. */
+  private showTalk(c: Character): void {
+    const lines = talkLines(this.sim, c);
+    const key = `${c.id}:${lines.length}:${lines[lines.length - 1]?.id ?? -1}`;
+    if (key === this.lastTalk) return;
+    this.lastTalk = key;
+    if (lines.length === 0) {
+      this.talk.replaceChildren(el('div', 'option none', 'Not a word yet.'));
+      return;
+    }
+    this.talk.replaceChildren(
+      ...lines.map((line) => {
+        const row = el('div', line.overheard ? 'talk-line overheard' : 'talk-line');
+        const who = el('span', 'talk-who', line.name);
+        who.style.color = css(this.sim.characters[line.speaker]!.color);
+        row.title = `${line.clock} · ${line.name}${line.to ? ` to ${line.to}` : ', to nobody'}${line.overheard ? ' (overheard)' : ''}`;
+        row.append(who, el('span', 'talk-text', line.text));
+        return row;
+      }),
+    );
   }
 }
 
+/** One of the four pages. */
+function page(...content: HTMLElement[]): HTMLElement {
+  const box = el('div', 'page');
+  box.append(...content);
+  return box;
+}
+
+function linesBox(lines: readonly string[]): HTMLElement {
+  const box = el('div', 'lines');
+  for (const line of lines) box.append(el('div', 'mind-line', line));
+  return box;
+}
+
+/** A name, a bar filled to so many percent, the number, and perhaps a word for it. */
+function gauge(name: string, percent: number, value: string, word = '', state = 'fill trait'): HTMLElement {
+  const row = el('div', 'meter gauge');
+  const bar = el('div', 'bar');
+  const fill = el('div', state);
+  fill.style.width = `${Math.max(0, Math.min(100, Math.round(percent)))}%`;
+  bar.append(fill);
+  row.append(el('div', 'gauge-name', name), bar, el('div', 'need-value', value));
+  if (word) row.append(el('div', 'gauge-word', word));
+  return row;
+}
+
+/** The headings the player has folded away. Kept by title, so a part that is built again stays folded. */
+const folded = new Set<string>();
+
 /** A part of the panel under a heading. A click on the heading folds it away. */
 function section(title: string, content: HTMLElement): HTMLElement {
-  const box = el('div', 'section');
+  const box = el('div', folded.has(title) ? 'section closed' : 'section');
   const heading = el('button', 'label fold', title);
   heading.title = 'Fold away or open';
-  heading.addEventListener('click', () => box.classList.toggle('closed'));
+  heading.addEventListener('click', () => {
+    if (box.classList.toggle('closed')) folded.add(title);
+    else folded.delete(title);
+  });
   box.append(heading, content);
   return box;
 }

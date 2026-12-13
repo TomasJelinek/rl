@@ -1,6 +1,7 @@
 import { TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { experience, settleWith, shareNews, wronged } from '../mind/mind.ts';
 import { closeTalk, openTalk, stepTalk, talkOf } from '../talk/conversation.ts';
+import { playPrank } from '../talk/humour.ts';
 import type { Sim } from '../sim.ts';
 import { ALL_DIRS, DIR_VECTORS, type TilePos } from '../world/types.ts';
 import type { World } from '../world/world.ts';
@@ -193,11 +194,12 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
     sim.record('row', c, text, { person: other.id });
   } else if (action === PRANK) {
     const laughs = other.personality.playfulness >= 60 && other.stress < 50 && (other.relations[c.id]?.affinity ?? 0) >= 0;
+    const how = playPrank(sim, c, other, laughs);
     if (laughs) {
       bond(c, other, 2);
       other.needs.fun = clampNeed(other.needs.fun + 8);
       react(sim, other, '😂', 3);
-      const text = `${a} played a prank on ${b}, who laughed.`;
+      const text = `${a} ${how}. ${b} laughed.`;
       settleWith(sim, c, other, 'paid-back');
       for (const who of [c, other]) experience(sim, who, 'prank', c.id, other.id, 10, text);
       sim.record('prank', c, text, { person: other.id });
@@ -206,7 +208,7 @@ export function finishSocial(sim: Sim, c: Character, other: Character, action: A
       addStress(sim, other, 10);
       addMoodlet(sim, other, { id: 'pranked', label: `was the butt of ${a}'s prank`, value: -4, hours: 2 });
       react(sim, other, '😠', 3);
-      const text = `${a} played a prank on ${b}, who did not find it funny.`;
+      const text = `${a} ${how}. ${b} did not find it funny.`;
       const paidBack = settleWith(sim, c, other, 'paid-back');
       if (paidBack) experience(sim, other, 'prank', c.id, other.id, -22, text);
       else wronged(sim, other, c, 'prank', -35, text);

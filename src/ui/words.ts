@@ -1,12 +1,15 @@
-import { energyState, type Character, type MeltdownStyle, type Quirk } from '../sim/agent/character.ts';
+import { energyState, type Attributes, type Character, type HumourStyle, type MeltdownStyle, type Personality, type Quirk } from '../sim/agent/character.ts';
 import { SICKNESS } from '../sim/agent/health.ts';
 import { MELTDOWN_ICON } from '../sim/agent/life.ts';
 import { NEEDS, type Need } from '../sim/agent/needs.ts';
-import { the } from '../sim/core/text.ts';
+import { lowerFirst, the } from '../sim/core/text.ts';
+import { capitalise } from '../sim/talk/grammar.ts';
 import { ACT_ON, confidenceNow, type Belief } from '../sim/mind/beliefs.ts';
 import { reason } from '../sim/mind/concepts.ts';
 import { feeling } from '../sim/mind/memory.ts';
-import { attitudeTo } from '../sim/mind/mind.ts';
+import { attitudeTo, grievance } from '../sim/mind/mind.ts';
+import { deedOf, deedText, minds, secretsKnown, secretsOf, suspects, thinksDid, type Deed } from '../sim/mind/secrets.ts';
+import { nicknameOf, wit } from '../sim/talk/humour.ts';
 import { dateAtTick, formatClock } from '../sim/core/calendar.ts';
 import type { Sim } from '../sim/sim.ts';
 
@@ -118,6 +121,7 @@ function sourceWord(sim: Sim, belief: Belief): string {
   if (belief.source.kind === 'told') return `${sim.characters[belief.source.by]?.name ?? 'someone'} said so`;
   if (belief.source.kind === 'voice') return 'the Voice said so';
   if (belief.source.kind === 'dream') return 'dreamt it';
+  if (belief.source.kind === 'guess') return 'worked it out';
   return 'saw it';
 }
 
@@ -128,7 +132,16 @@ function sourceWord(sim: Sim, belief: Belief): string {
 export function beliefLines(sim: Sim, c: Character): string[] {
   const lines: string[] = [];
   for (const belief of c.beliefs) {
-    if (confidenceNow(belief, sim.tick) < ACT_ON || !belief.subject.startsWith('object:')) continue;
+    if (confidenceNow(belief, sim.tick) < ACT_ON) continue;
+    // Who did what: what they did themselves goes without saying.
+    if (belief.relation === 'by' && belief.subject.startsWith('deed:')) {
+      const deed = deedOf(sim, Number(belief.subject.slice(5)));
+      const who = sim.characters[Number(belief.object)];
+      if (!deed || !who || who === c) continue;
+      lines.push(`${who.name} ${deedText(sim, deed)} (${sourceWord(sim, belief)})${who.id === deed.by ? '' : ' — mistaken'}`);
+      continue;
+    }
+    if (!belief.subject.startsWith('object:')) continue;
     const object = sim.world.objects[Number(belief.subject.slice(7))];
     if (!object) continue;
     let claim: string;
@@ -255,4 +268,223 @@ export function talkLines(sim: Sim, c: Character, limit = 8): TalkLine[] {
     });
   }
   return lines.reverse();
+}
+
+// ---------------------------------------------------------------------------
+// The Inspector's tabs (docs/design.md section 2.1)
+// ---------------------------------------------------------------------------
+
+/** One generated sentence under the name: what they are, and what is on their mind. "Car mechanic. Suspects Ema of breaking the vase." */
+export function storyLine(sim: Sim, c: Character): string {
+  const job = `${c.job}.`;
+  const more = onTheirMind(sim, c);
+  return more ? `${job} ${more}` : job;
+}
+
+/** Whom an investigator has in mind: the best fit among those they have not already accused and let go. */
+function suspectOf(sim: Sim, c: Character, deed: Deed): Character | null {
+  const best = suspects(sim, c, deed).find((s) => !deed.accused.some((a) => a.by === c.id && a.whom === s.who.id));
+  return best && best.score >= 25 ? best.who : null;
+}
+
+function onTheirMind(sim: Sim, c: Character): string | null {
+  // Something they are trying to get to the bottom of.
+  for (const k of c.cases) {
+    const deed = deedOf(sim, k.deed);
+    if (!deed) continue;
+    const best = suspectOf(sim, c, deed);
+    if (best) return `Suspects ${best.name} of ${deedText(sim, deed, true)}.`;
+    return `Wants to know who ${deedText(sim, deed)}.`;
+  }
+  // Something they hope stays hidden, or know about someone else.
+  const own = secretsOf(sim, c)[0];
+  if (own) return `Hopes nobody finds out who ${deedText(sim, own)}.`;
+  const known = secretsKnown(sim, c)[0];
+  if (known) return `Knows that ${sim.characters[known.by]!.name} ${deedText(sim, known)}, and has not told.`;
+  // A wrong not yet settled.
+  for (const other of sim.characters) {
+    if (other === c || !grievance(c, other.id)) continue;
+    return `Has a bone to pick with ${other.name}.`;
+  }
+  const wish = c.desires.find((d) => d.kind !== 'hobby') ?? c.desires[0];
+  if (wish) return `Wants to ${wish.label}.`;
+  const nickname = nicknameOf(sim, c);
+  if (nickname) return `Known in the family as ${nickname.name}.`;
+  return null;
+}
+
+const ATTRIBUTE_ORDER: readonly (keyof Attributes)[] = ['strength', 'agility', 'endurance', 'intelligence', 'charisma', 'willpower', 'creativity', 'perception'];
+const PERSONALITY_ORDER: readonly (keyof Personality)[] = ['extraversion', 'neatness', 'activity', 'playfulness', 'kindness', 'calm', 'curiosity'];
+/** A word for each end of a personality slider. */
+const PERSONALITY_WORDS: Record<keyof Personality, readonly [string, string]> = {
+  extraversion: ['reserved', 'outgoing'],
+  neatness: ['messy', 'tidy'],
+  activity: ['laid-back', 'restless'],
+  playfulness: ['serious', 'playful'],
+  kindness: ['hard', 'kind'],
+  calm: ['hot-headed', 'steady'],
+  curiosity: ['set in ways', 'curious'],
+};
+
+/** The eight attributes, each 1 to 10. */
+export function attributeRows(c: Character): { label: string; value: number }[] {
+  return ATTRIBUTE_ORDER.map((key) => ({ label: capitalise(key), value: c.attributes[key] }));
+}
+
+/** The seven sliders, each with a word when it is far to one side. */
+export function personalityRows(c: Character): { label: string; value: number; word: string }[] {
+  return PERSONALITY_ORDER.map((key) => {
+    const value = c.personality[key];
+    const [low, high] = PERSONALITY_WORDS[key];
+    return { label: capitalise(key), value, word: value >= 70 ? high : value <= 30 ? low : '' };
+  });
+}
+
+const STYLE_NAMES: Record<HumourStyle, string> = {
+  silly: 'Silly jokes',
+  teasing: 'A tease',
+  sarcastic: 'Sarcasm',
+  dry: 'Dry wit',
+  pranks: 'Pranks',
+  'self-mocking': 'Laughs at themself',
+  mean: 'Mean jokes',
+  dad: 'Dad jokes',
+};
+const SORE_NAMES: Record<string, string> = {
+  lazy: 'being called lazy',
+  messy: 'being called messy',
+  slow: 'being called slow',
+  silly: 'being called silly',
+  greedy: 'being called greedy',
+  loud: 'the snoring',
+  catchphrase: 'being mimicked',
+  flooded: 'the flood',
+  broke: 'things they broke',
+  burnt: 'burnt dinners',
+  dropped: 'dropped plates',
+  accident: 'the accident',
+  collapsed: 'falling asleep on their feet',
+  ate: 'what they ate',
+};
+
+function soreWord(topic: string): string {
+  return SORE_NAMES[topic] ?? topic;
+}
+
+/** Their sense of humour (section 8.6): the style, how witty, where it hurts, and what the family calls them. */
+export function humourLines(sim: Sim, c: Character): string[] {
+  const sharp = wit(c);
+  const lines = [`${STYLE_NAMES[c.humour.style]} · wit ${Math.round(sharp)} (${sharp >= 70 ? 'sharp' : sharp >= 50 ? 'fair' : 'slow on the uptake'})`];
+  if (c.humour.sore.length > 0) lines.push(`Sore spots: ${listed(c.humour.sore.map(soreWord))}`);
+  for (const nickname of sim.nicknames) {
+    if (nickname.of !== c.id) continue;
+    const coiner = sim.characters[nickname.by]?.name ?? 'someone';
+    lines.push(nickname.stuck ? `Known as ${nickname.name} (${coiner} coined it)` : `${coiner} has tried calling them ${nickname.name}`);
+  }
+  const running = Object.values(c.jokes).filter((use) => use.running).length;
+  if (running > 0) lines.push(running === 1 ? 'Has a running joke' : `Has ${running} running jokes`);
+  return lines;
+}
+
+/** The kinds of food, as they are said in a list of tastes. */
+const FOOD_NAMES: Record<string, string> = {
+  meal: 'a cooked meal',
+  sausage: 'sausages',
+  snack: 'snacks',
+  cake: 'cake',
+  leftovers: 'leftovers',
+  bin: 'anything out of the bin',
+};
+
+/** What they like and cannot stand to eat. */
+export function tasteLines(c: Character): string[] {
+  const named = (foods: readonly string[]): string => listed(foods.map((food) => FOOD_NAMES[food] ?? food));
+  const lines: string[] = [];
+  if (c.likes.length > 0) lines.push(`Likes ${named(c.likes)}`);
+  if (c.hates.length > 0) lines.push(`Cannot stand ${named(c.hates)}`);
+  return lines;
+}
+
+/** Every hobby, the best loved first: "rocketry 95". */
+export function hobbyLine(c: Character): string {
+  return Object.entries(c.hobbies)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, love]) => `${HOBBY_NAMES[id] ?? id} ${love}`)
+    .join(' · ');
+}
+
+export function quirkLine(c: Character): string {
+  return c.quirks.map((q) => QUIRK_NAMES[q]).join(' · ');
+}
+
+export interface PersonRow {
+  id: number;
+  name: string;
+  role: string;
+  affinity: number;
+  trust: number;
+  /** A one-word attitude, with "sore" when a wrong is still open. */
+  word: string;
+  /** The memory that explains it, as a sentence; empty if there is none. */
+  because: string;
+}
+
+/** Everyone they know (section 2.1, the People tab): how liked, how trusted, and why. */
+export function peopleRows(sim: Sim, c: Character): PersonRow[] {
+  const rows: PersonRow[] = [];
+  for (const other of sim.characters) {
+    const relation = c.relations[other.id];
+    if (!relation) continue;
+    const about = attitudeTo(sim, c, other);
+    const memory = about.grievance ?? about.because;
+    rows.push({
+      id: other.id,
+      name: other.name,
+      role: relation.role,
+      affinity: Math.round(relation.affinity),
+      trust: Math.round(relation.trust),
+      word: about.grievance ? `${about.word}, sore` : about.word,
+      because: memory?.text ? `${memory.text}${memory.open ? ' Not settled.' : ''}` : '',
+    });
+  }
+  return rows;
+}
+
+export interface SecretLine {
+  deed: number;
+  culprit: number;
+  text: string;
+  /** Who would mind and does not know yet: the player can tell them. */
+  tell: { id: number; name: string }[];
+}
+
+/** The secrets they hold: what they did and got away with, and what they know of others (section 8.5). */
+export function secretLines(sim: Sim, c: Character): SecretLine[] {
+  const lines: SecretLine[] = [];
+  const tellable = (deed: { id: number; by: number }): { id: number; name: string }[] => {
+    const full = deedOf(sim, deed.id)!;
+    return sim.characters.filter((o) => minds(sim, o, full) && thinksDid(o, full, sim.tick) !== full.by).map((o) => ({ id: o.id, name: o.name }));
+  };
+  for (const deed of secretsOf(sim, c)) {
+    const inOnIt = sim.characters.filter((o) => o !== c && thinksDid(o, deed, sim.tick) === c.id).map((o) => o.name);
+    lines.push({ deed: deed.id, culprit: deed.by, text: `${capitalise(deedText(sim, deed))}. ${inOnIt.length === 0 ? 'Nobody knows.' : `Only ${listed(inOnIt)} ${inOnIt.length === 1 ? 'knows' : 'know'}.`}`, tell: tellable(deed) });
+  }
+  for (const deed of secretsKnown(sim, c)) {
+    lines.push({ deed: deed.id, culprit: deed.by, text: `Knows that ${sim.characters[deed.by]!.name} ${deedText(sim, deed)}.`, tell: tellable(deed) });
+  }
+  return lines;
+}
+
+/** What they are trying to find out, and whom they have in mind (section 8.5, investigations). */
+export function caseLines(sim: Sim, c: Character): string[] {
+  const lines: string[] = [];
+  for (const k of c.cases) {
+    const deed = deedOf(sim, k.deed);
+    if (!deed) continue;
+    const best = suspectOf(sim, c, deed);
+    const asked = k.asked.map((id) => sim.characters[id]?.name).filter((name): name is string => name !== undefined);
+    const suspect = best ? `Suspects ${best.name}.` : 'No idea yet.';
+    lines.push(`Who ${lowerFirst(deedText(sim, deed))}? ${suspect}${asked.length > 0 ? ` Has asked ${listed(asked)}.` : ''}`);
+  }
+  return lines;
 }

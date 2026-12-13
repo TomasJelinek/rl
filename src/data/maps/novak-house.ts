@@ -191,6 +191,7 @@ export const NOVAK_HOUSE: MapData = {
     { type: 'shoe_rack', level: 0, x: 9, y: 12, facing: 'W' },
 
     // --- Living room (x 10..14, y 7..12)
+    { type: 'vase', level: 0, x: 11, y: 7, facing: 'S' },
     { type: 'bookshelf', level: 0, x: 12, y: 7, facing: 'S' },
     { type: 'stereo', level: 0, x: 14, y: 7, facing: 'S' },
     { type: 'sofa', level: 0, x: 11, y: 9, facing: 'S' },

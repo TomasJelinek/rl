@@ -1,6 +1,6 @@
 import type { Character } from '../agent/character.ts';
 import { activityId } from '../mind/concepts.ts';
-import { objectRef, person, thing, voiceRef, type Clause, type Ref, type Thought } from '../mind/thought.ts';
+import { objectRef, person, roomRef, thing, voiceRef, type Clause, type Ref, type Thought } from '../mind/thought.ts';
 import type { Sim } from '../sim.ts';
 
 /**
@@ -29,6 +29,9 @@ export function sampleThoughts(sim: Sim): Sample[] {
   const fridge = find('fridge');
   const tv = find('tv');
   const toilet = find('toilet');
+  const vase = find('vase');
+  const bathroom = roomRef('bathroom');
+  const bath = thing(activityId('bathtub', 'bath'));
   const watch = thing(activityId('tv', 'watch'));
   const play = thing(activityId('game_console', 'play'));
   const snack = thing(activityId('fridge', 'snack'));
@@ -153,6 +156,48 @@ export function sampleThoughts(sim: Sim): Sample[] {
       add([{ act: 'Refuse', content: { subject: I, verb: 'do', object: watch, mode: 'is-not' }, reason: feel('energy', amount) }]);
       add([{ act: 'Refuse', content: { subject: I, verb: 'do', object: watch, mode: 'is-not' } }]);
       add([{ act: 'Refuse', kind: 'first', content: { subject: you, verb: 'do', object: thing('homework'), mode: 'must', how: ['first'] } }]);
+
+      // Truth and lies: asking around, owning up, blaming, telling tales (section 8.5).
+      const deeds: Clause[] = [
+        { subject: you, verb: 'break', object: vase, time: 'past' },
+        { subject: you, verb: 'flood', object: bathroom, time: 'past' },
+        { subject: you, verb: 'eat', object: thing('the:cake'), time: 'past' },
+      ];
+      const deed = deeds[n % deeds.length]!;
+      add([{ act: 'Ask', kind: 'who', content: { ...deed, subject: thing('who') } }]);
+      add([{ act: 'Ask', kind: 'who', tone: 'irritated', content: { ...deed, subject: thing('who') } }]);
+      add([{ act: 'Accuse', tone: 'angry', content: deed }]);
+      add([{ act: 'Confess', kind: 'own-up', tone: 'ashamed', content: { ...deed, subject: I } }]);
+      add([{ act: 'Deny', kind: 'blame', content: say, reason: { ...deed, subject: third } }]);
+      add([{ act: 'Inform', content: { subject: third, verb: 'be-in', object: bathroom, time: 'past' } }]);
+      add([{ act: 'Inform', kind: 'gossip', tone: 'excited', content: { ...deed, subject: third } }]);
+      add([{ act: 'Inform', kind: 'gossip', content: { subject: third, verb: 'flood', object: thing('the:whole-house'), time: 'past' } }]);
+      add([{ act: 'Inform', kind: 'gossip', tone: 'irritated', content: { ...deeds[0]!, subject: third, how: ['on-purpose'] } }]);
+      add([{ act: 'Threaten', tone: 'playful', content: { subject: you, verb: 'clean', object: toilet }, reason: { subject: I, verb: 'tell', object: third, time: 'future' } }]);
+      add([{ act: 'Remind', kind: 'scold', tone: 'irritated', content: { subject: you, verb: 'do' } }]);
+      for (const kind of ['i-see', 'give-in']) short('Agree', kind);
+      short('Disagree', 'not-believe');
+
+      // Jokes, each built from something real (section 8.6), and what comes of them.
+      const mishaps: Clause[] = [...deeds, { subject: you, verb: 'burn', object: thing('the:food'), time: 'past' }, { subject: you, verb: 'drop', object: thing('the:plate'), time: 'past' }, { subject: you, verb: 'collapse', time: 'past' }];
+      const mishap = mishaps[n % mishaps.length]!;
+      const tease = (kind: string, content: Clause, extra: Partial<Thought> = {}): void => add([{ act: 'Tease', kind, tone: 'playful', content, ...extra }]);
+      tease('callback', mishap);
+      tease('outing', deeds[1]!, { reason: { subject: you, verb: 'do', object: n % 2 === 0 ? bath : watch }, name: 'Captain Flood' });
+      tease('nick', deeds[0]!, { name: 'Professor Smash' });
+      tease('exaggerate', { subject: you, verb: n % 2 === 0 ? 'laze' : 'snore', object: n % 2 === 0 ? find('sofa') : find('boiler') });
+      tease('compare', { subject: you, verb: 'eat', object: find('bin') });
+      const trait = ['messy', 'slow', 'silly'][n % 3]!;
+      tease('worse', { subject: you, verb: 'be', object: thing(trait), amount: 70 }, { reason: { subject: find(['bin', 'washing_machine', 'toys'][n % 3]!), verb: 'be', object: thing(trait) } });
+      tease('mimic', { subject: you, verb: 'say' });
+      tease('self', { ...mishap, subject: I });
+      tease('dad', { subject: you, verb: 'feel', object: thing(need === 'bladder' ? 'hunger' : need), amount });
+      add([{ act: 'Disagree', kind: 'offence', tone: 'angry', content: say }, { act: 'Deny', kind: 'fault', tone: 'angry', content: say }]);
+      add([
+        { act: 'Request', kind: 'enough', tone: 'irritated', content: { subject: you, verb: 'stop' } },
+        { act: 'Request', kind: 'apologise', tone: 'irritated', content: { subject: you, verb: 'apologise-to', object: third } },
+      ]);
+      add([{ act: 'Request', kind: 'leave-alone', tone: 'irritated', content: { subject: you, verb: 'tease', object: third } }]);
     });
   });
   return samples;

@@ -27,6 +27,9 @@ import { companions } from './company.ts';
 import { bathroomTaken, chainEffects, choose, dirtLimit, funFactor, inBedtime, isFree, placesNeeded, suits, weigh } from './decide.ts';
 import { STRESS_AFTER_MELTDOWN, addShame, addStress, meltdownStyle, meltdownTicks, react, updateFeelings, witnesses } from './feelings.ts';
 import { afterEating, afterExertion, fallSick, rollMishap, sickRate, updateHealth } from './health.ts';
+import { commit, embarrass, maybeBump, mended } from '../mind/secrets.ts';
+import { quip } from '../talk/humour.ts';
+import { person } from '../mind/thought.ts';
 import { CRITICAL, NEEDS, NEED_INFO, RECOVERED, clampNeed, decayPerTick, type Need } from './needs.ts';
 import { SEEN, believed, learn, subjectOfObject } from '../mind/beliefs.ts';
 import { experience, faceFear, fearOf, foodSource, letDown, lookForItems, lookInside, progressWish, see, thinksBroken, updateMind } from '../mind/mind.ts';
@@ -165,6 +168,8 @@ export function updateLife(sim: Sim, c: Character): void {
     if (c.intent && c.intent.until <= tick) c.intent = null;
     if (c.errands.length > 0) c.errands = c.errands.filter((e) => e.until > tick && believed(c.beliefs, `object:${e.object}`, 'works', tick) !== 'yes');
     mutter(sim, c);
+    quip(sim, c);
+    maybeBump(sim, c);
     if (tick % TICKS_PER_GAME_HOUR === 0) {
       for (const key of Object.keys(c.recent)) {
         c.recent[key] = c.recent[key]! * RECENT_FADE;
@@ -659,6 +664,8 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
       for (const who of [c, ...witnesses(sim, c)]) {
         learn(who.beliefs, { subject: subjectOfObject(object.index), relation: `has:${action.item}`, object: 'no', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
       }
+      // And whoever comes looking for a slice will want to know who had it (section 8.5).
+      commit(sim, c, 'ate', object, action.item);
     }
   }
   const fear = fearOf(sim, c, object, action);
@@ -819,11 +826,14 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
 
   if (action === CLEAN) {
     object.dirt = 0;
+    // The price of someone's silence, paid.
+    for (const deal of sim.deals) if (deal.what === 'hush' && deal.object === object.index && deal.by === c.id) deal.done = true;
     sim.record('cleaned', c, `${c.name} cleaned ${the(object.type.name)}.`, { object: object.index });
   } else if (action === REPAIR) {
-    // A botched repair gives a shock and mends nothing (section 3).
-    if (!rollMishap(sim, c, object, 'shock')) {
+    // A botched repair gives a shock and mends nothing (section 3). Glue gives no shocks.
+    if (object.type.fragile || !rollMishap(sim, c, object, 'shock')) {
       object.broken = false;
+      mended(sim, object);
       see(sim, c, object);
       c.errands = c.errands.filter((e) => e.object !== object.index);
       for (const deal of sim.deals) if (deal.what === 'repair' && deal.object === object.index && deal.by === c.id) deal.done = true;
@@ -842,11 +852,15 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
       if (action.cleans?.includes(other.type.id) && inRoom(other)) other.dirt = 0;
     }
     const usesTheMachine = action !== LOOK && action !== MESS && action !== SULK && action !== CRY;
-    if (object.type.breakable && !object.broken && usesTheMachine && sim.rng.next() < (action.breakChance ?? WEAR_BREAK_CHANCE)) {
+    // A kick is the end of anything fragile.
+    const breakChance = action === KICK && object.type.fragile ? 1 : (action.breakChance ?? WEAR_BREAK_CHANCE);
+    if (object.type.breakable && !object.broken && usesTheMachine && sim.rng.next() < breakChance) {
       object.broken = true;
       see(sim, c, object);
       addMoodlet(sim, c, { id: 'broke', label: '', value: -4, hours: 2 }, `${the(object.type.name)} broke`);
-      sim.record('broke', c, `${capitalise(the(object.type.name))} broke.`, { object: object.index });
+      // What wears out is nobody's fault. What is kicked to bits is somebody's (section 8.5).
+      if (action === KICK) commit(sim, c, 'broke', object);
+      else sim.record('broke', c, `${capitalise(the(object.type.name))} broke.`, { object: object.index });
     }
     if (action.mishap) rollMishap(sim, c, object, action.mishap);
     if (action.food) afterEating(sim, c, object, action.food);
@@ -929,7 +943,9 @@ function accident(sim: Sim, c: Character, need: 'bladder' | 'bowel'): void {
   addShame(c, witnesses(sim, c).length > 0 ? 45 : 25);
   const room = sim.world.roomAtTile(c.level, Math.floor(c.x), Math.floor(c.y));
   const where = room ? `in ${the(room.name)}` : 'on the stairs';
-  sim.record('accident', c, `${c.name} did not make it to the toilet. It happened ${where}.`, {});
+  const text = `${c.name} did not make it to the toilet. It happened ${where}.`;
+  embarrass(sim, c, 'accident', { subject: person(c.id), verb: 'have-accident', time: 'past' }, text, -30);
+  sim.record('accident', c, text, {});
   if (c.task && !c.task.commanded && (c.task.object !== null || c.task.person !== null)) endTask(sim, c, false);
   c.idleUntil = sim.tick;
 }
@@ -948,7 +964,9 @@ function startSpot(sim: Sim, c: Character, action: ActionDef, why: string): void
 function collapse(sim: Sim, c: Character): void {
   startSpot(sim, c, COLLAPSE, 'could not stay awake');
   const room = sim.world.roomAtTile(c.level, Math.floor(c.x), Math.floor(c.y));
-  sim.record('collapsed', c, `${c.name} fell asleep on the floor${room ? ` of ${the(room.name)}` : ''}.`, {});
+  const text = `${c.name} fell asleep on the floor${room ? ` of ${the(room.name)}` : ''}.`;
+  embarrass(sim, c, 'collapsed', { subject: person(c.id), verb: 'collapse', time: 'past' }, text, -22);
+  sim.record('collapsed', c, text, {});
 }
 
 /** A bout of being sick (section 4.3). Not on the stairs. */

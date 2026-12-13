@@ -514,7 +514,9 @@ describe('object states', () => {
       runUntilFree(sim);
     }
     expect(tv.broken).toBe(true);
-    expect(sim.events.some((e) => e.kind === 'broke' && e.text === 'The TV broke.')).toBe(true);
+    // Kicked to bits is somebody's doing, and nobody was there to see it.
+    expect(sim.events.some((e) => e.kind === 'broke' && e.text === 'Viktor broke the TV. Nobody saw.')).toBe(true);
+    expect(sim.deeds).toMatchObject([{ what: 'broke', by: 0, object: tv.index, unseen: true }]);
 
     const menu = sim.catalog.menu(tv);
     expect(menu[0]!.action.id).toBe('repair');

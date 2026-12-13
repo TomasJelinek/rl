@@ -34,6 +34,8 @@ sickness adj: poorly@50/childish; ill@60; sick@66; rough@70/rough; really ill@85
 surprise adj: surprised@50; amazed@80^2; shocked@85^2; stunned@92^3
 
 # --- States of things.
+smashed adj: broken; smashed; in pieces; in bits/childish
+mended adj: mended; in one piece; fixed; whole again
 broken adj: broken; bust/rough; kaput/teen; out of order/formal^3; wrecked/teen; not working
 working adj: working; fine; all right; mended; as good as new^2
 empty adj: empty; bare^2; cleaned out/rough
@@ -70,12 +72,14 @@ messy adj: messy; untidy^2; a slob/teen
 handy adj: handy; good with tools; practical^3
 quick adj: quick; fast; speedy/childish
 slow adj: slow; sluggish^3
+greedy adj: greedy; piggy/childish
 
 # --- Actions. The first word is the verb.
 eat verb: eat; have; wolf down/rough; scoff/rough; gobble up/childish
 drink verb: drink; have
 cook verb: cook; make; rustle up/rough
 bake verb: bake; make
+laze verb: laze about; lie about; lounge about; nap; snooze
 sleep verb: sleep; rest; doze; kip/rough; go to bed
 wash verb: wash; have a wash; clean up; freshen up/formal^3
 break verb: break; bust/rough; wreck/teen; smash
@@ -153,6 +157,10 @@ face-fear verb: face it; be brave
 overcome-fear verb: get over it
 fulfil-wish verb: do it; make it; pull it off
 queue-for verb: queue for; wait for; line up for
+drop verb: drop
+snore verb: snore
+accuse verb: accuse; blame
+blackmail verb: blackmail; lean on/rough
 
 # --- Things that are not objects in the house.
 food noun: food; something to eat; grub/rough; a bite/formal^2; din-dins/childish; nosh/rough
@@ -182,6 +190,19 @@ day noun: day
 night noun: night
 morning noun: morning
 voice noun: Voice
+plate noun: plate
+house noun: house
+whole-house noun: whole house; whole place
+
+# --- What nicknames are made of: a title; and the deed in a word. "Captain Flood".
+title.m noun: Captain; Professor; Sir; King
+title.f noun: Captain; Professor; Lady; Queen
+nick.flooded noun: Flood; Splash; Puddle
+nick.broke noun: Smash; Crash; Butterfingers
+nick.burnt noun: Charcoal; Smoke; Cinders
+nick.dropped noun: Butterfingers; Splat; Crumbs
+nick.collapsed noun: Snooze; Flop; Thud
+nick.ate noun: Gobble; Crumbs; Hoover
 
 # --- Time; place and manner.
 now time: now; right now; this minute
@@ -215,10 +236,13 @@ there time: there
 quickly time: quickly; fast
 slowly time: slowly
 together time: together
+on-purpose time: on purpose; deliberately/formal^3
 
 # --- People words: how to call someone.
 mother kin: Mom; Mommy/childish; Mother/formal; Ma/rough
 father kin: Dad; Daddy/childish; Father/formal; Pa/rough
+brother kin: brother
+sister kin: sister
 pet pet: sweetie; love; darling; dear; honey; pet; sweetheart; my dear/formal; pumpkin; champ; kiddo; sunshine; poppet; petal; duck/rough; mate/rough; buddy; pal; treasure; angel
 insult insult: squirt; grump; pest; twerp; nitwit; brat; slob; nag; pain; dork/teen; loser/teen; weirdo/teen; meanie/childish; silly billy/childish; poo-head/childish; stinker/childish; smarty-pants; bossy boots; lazybones; grouch; clown; numpty/rough; muppet/rough; plonker/rough; misery guts/rough; know-it-all; crybaby/childish; show-off; drama queen/teen; fusspot
 
@@ -283,11 +307,24 @@ oh-no phrase: Oh no; That is bad; Oh dear; Uh-oh; That is not good; Yikes/teen; 
 i-know phrase: I know; I saw; I heard; Yes, I know; So I heard
 really phrase: Really; Is that so; Seriously/teen; No way/teen; Are you sure; You are joking; Honestly; For real/teen
 your-turn phrase: And you; What about you; You; How about you
-it-was-not-me phrase: It was not me; I did not do it; Not me; It was not my fault; I never did; Wrong person
+it-was-not-me phrase: It was not me; I did not do it; Not me; I never did; Wrong person; I had nothing to do with it^2
 it-was-me phrase: It was me; I did it; Okay, it was me; Fine. I did it; Guilty; Yes. That was me
 admit-it phrase: Admit it; Just say it; Own up; I know it was you; Do not lie to me
+i-saw phrase: I saw it; I saw it myself; I was there; I saw it happen
+giggle phrase: Ha; Ha ha; Hee hee/childish; Ha ha ha; Tee hee/childish
 i-looked phrase: I looked; I saw it; I checked; I saw it myself; I was just there
 hurry phrase: Hurry up; Come on; I am bursting out here; Get a move on/rough; Any day now/teen; Chop chop; Hurry up in there; Quick/childish
 yield phrase: Oh; Oh. Okay; Okay then; If you say so; Fine. You win; Oh. Right; Hm. Okay
 mutter phrase: Hm; Now then; Right; Let me see; Oh well; Typical
+
+# --- Truth and lies.
+i-see phrase: I see; Right; Hm. I see; Okay; Is that so; So that is how it was^2; Thank you for telling me/formal; Good to know
+give-in phrase: Fine. I will do it; Okay, okay; All right, all right; You win; Ugh. Fine/teen; Fine. Just do not tell; Okay. But you keep quiet
+not-believe phrase: I do not believe you; You are lying; That is a lie; Do not lie to me; Nice try/teen; Pull the other one/rough; I was not born yesterday^3; That is a fib/childish; I can tell when you are lying
+not-my-fault phrase: It was not my fault; It was an accident; I did not mean to; It just happened; It could happen to anyone^2; It was not on purpose
+scold phrase: Be more careful next time; Do not let it happen again; Thank you for telling me. But be more careful; Next time, come and tell me at once; Well. At least you told me; You know better than that
+enough phrase: Enough; That is enough; Stop it; That will do/formal^2; Pack it in/rough
+gossip phrase: Did you hear; Have you heard; Guess what; You know what; Heard the latest^2
+gossip.hush phrase: Between you and me; Do not tell anyone; Keep this to yourself; This stays between us^2; It is a secret/childish
+self-mock phrase: Classic me; Typical me; Nobody is perfect; I am a walking disaster^2; Do not all clap at once^2; Silly me; What am I like/rough
 `;

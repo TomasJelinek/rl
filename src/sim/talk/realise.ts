@@ -4,7 +4,7 @@ import { fill, lowerFirst, the } from '../core/text.ts';
 import { attitudeTo } from '../mind/mind.ts';
 import { sameRef, type Clause, type Ref, type Thought } from '../mind/thought.ts';
 import type { Sim } from '../sim.ts';
-import { be, capitalise, conjugate, contract, plural as pluralOf, question, tidy, verbForms, withArticle, type Person, type Tense } from './grammar.ts';
+import { be, capitalise, comparative, conjugate, contract, plural as pluralOf, question, tidy, verbForms, withArticle, type Person, type Tense } from './grammar.ts';
 import type { Word, WordKind } from './lexicon.ts';
 import type { Language, Pattern } from './pack.ts';
 import { voiceOf, type Voice } from './voice.ts';
@@ -55,12 +55,14 @@ export const VERB_ALIAS: Readonly<Record<string, string>> = {
   love: 'like',
   'broke-promise': 'break-promise',
   'kept-promise': 'keep-promise',
+  lied: 'lie-to',
+  accused: 'accuse',
 };
 /** Things that come one at a time: "a cake", but "food". */
 const COUNTED = new Set(['cake', 'snack', 'sandwich', 'sausage', 'meal', 'trick', 'deal', 'promise', 'idea', 'problem', 'ghost', 'lie', 'mess', 'hour']);
 /** Things that are always somebody's: "your homework". */
 const OWNED = new Set(['homework', 'room', 'bed', 'fault', 'turn']);
-const LITERAL = new Set(['this', 'that', 'it', 'nothing', 'everything', 'something']);
+const LITERAL = new Set(['this', 'that', 'it', 'nothing', 'everything', 'something', 'who']);
 const TONE_FALLBACK = 'neutral';
 /** The kinds of word a child can pick up or ask about: words that mean something, not greetings and noises. */
 const CONTENT: ReadonlySet<WordKind> = new Set<WordKind>(['adj', 'verb', 'noun', 'insult', 'strong']);
@@ -84,7 +86,7 @@ class Wording {
   private readonly listener: Character | null;
   readonly voice: Voice;
   private readonly rng: Rng;
-  private readonly it: Ref | undefined;
+  private it: Ref | undefined;
   private readonly here: Ref | undefined;
 
   constructor(sim: Sim, lang: Language, speaker: Character, listener: Character | null, voice: Voice, rng: Rng, it: Ref | null, here: Ref | null) {
@@ -146,6 +148,15 @@ class Wording {
     return who.name;
   }
 
+  /** A third person as the listener's kin, in a parent's mouth: "your brother". */
+  private kinOf(who: Character): string | null {
+    const listener = this.listener;
+    if (!listener || listener.relations[who.id]?.role !== 'sibling' || this.speaker.relations[listener.id]?.role !== 'child') return null;
+    if (this.rng.next() >= 0.6) return null;
+    const word = this.lang.lexicon.plain('kin', who.sex === 'f' ? 'sister' : 'brother');
+    return word ? `your ${word.text}` : null;
+  }
+
   private objectName(typeId: string): string {
     const spoken = this.lang.names[typeId];
     if (spoken) return spoken;
@@ -171,7 +182,7 @@ class Wording {
         const poss = female ? 'her' : 'his';
         if (this.again(ref)) return { text: role === 'S' ? (female ? 'she' : 'he') : female ? 'her' : 'him', person: 3, plural: false, poss };
         this.mentioned.push(ref);
-        return { text: this.nameOf(who), person: 3, plural: false, poss };
+        return { text: (role === 'O' ? this.kinOf(who) : null) ?? this.nameOf(who), person: 3, plural: false, poss };
       }
       case 'voice':
         return { text: 'the Voice', person: 3, plural: false, poss: 'its' };
@@ -192,6 +203,11 @@ class Wording {
       }
       case 'thing': {
         if (LITERAL.has(ref.id)) return { text: ref.id, person: 3, plural: false, poss: 'its' };
+        // One particular thing everyone knows of: "the cake", "the plate".
+        if (ref.id.startsWith('the:')) {
+          const id = ref.id.slice(4);
+          return { text: `the ${this.lang.lexicon.plain('noun', id)?.text ?? id.replace(/[-_]/g, ' ')}`, person: 3, plural: false, poss: 'its' };
+        }
         if (ref.id !== 'food' && (this.again(ref) || sameRef(ref, this.it))) return { text: 'it', person: 3, plural: false, poss: 'its' };
         this.mentioned.push(ref);
         const id = ref.id.startsWith('food:') ? ref.id.slice(5) : ref.id;
@@ -303,9 +319,29 @@ class Wording {
   /** The word for a state: "broken", "empty", "unfair". Null if the thing is not a state. */
   private stateWord(c: Clause): string | null {
     if (c.object?.kind !== 'thing') return null;
-    const word = this.word('adj', c.object.id, c.amount);
+    // A vase is not "out of order", and does not "work": what is fragile is smashed, or mended.
+    const other = c.object.id === 'broken' ? 'smashed' : c.object.id === 'working' ? 'mended' : null;
+    const id = other && c.subject.kind === 'object' && this.fragile(c.subject.type) && this.lang.lexicon.has('adj', other) ? other : c.object.id;
+    const word = this.word('adj', id, c.amount);
     if (!word || word.phrase) return null;
     return this.emphasis(c.amount, word) + word.text;
+  }
+
+  private fragile(type: string): boolean {
+    return this.sim.world.objects.some((o) => o.type.id === type && o.type.fragile === true);
+  }
+
+  /** A thing by its name, even if it was just spoken of: for where "it" would not be understood. */
+  private named(ref: Ref, role: 'S' | 'O'): string {
+    if (ref.kind !== 'object' && ref.kind !== 'room') return this.np(ref, role).text;
+    const mentioned = this.mentioned;
+    const it = this.it;
+    this.mentioned = [];
+    this.it = undefined;
+    const text = this.np(ref, role).text;
+    this.mentioned = [...mentioned, ...this.mentioned];
+    this.it = it;
+    return text;
   }
 
   /** Whether the place a thing is in goes without saying: they are standing at it, or it was just named. */
@@ -425,7 +461,8 @@ class Wording {
   report(thought: Thought): string | null {
     const report = thought.report;
     if (!report) return null;
-    if (report.verb === 'see') return this.text('phrase', 'i-looked');
+    // What happened was seen; how things stand was looked at.
+    if (report.verb === 'see') return this.text('phrase', thought.content.time === 'past' && thought.content.verb !== 'be' ? 'i-saw' : 'i-looked') ?? this.text('phrase', 'i-looked');
     if (report.verb === 'think') return 'I think so';
     const by = this.np(report.by, 'S');
     return this.rng.next() < 0.5 || by.person === 1 ? `${by.text} said so` : `${by.text} told me`;
@@ -476,6 +513,7 @@ class Wording {
     if (voice.sarcastic) tags.add('sarcastic');
     tags.add(thought.tone ?? TONE_FALLBACK);
     if (thought.kind) tags.add(`k:${thought.kind}`);
+    if (thought.name) tags.add('nick');
     return tags;
   }
 
@@ -540,6 +578,49 @@ class Wording {
         return content.object?.kind === 'thing' && content.object.id.startsWith('word:') ? this.means(content.object.id.slice(5)) : null;
       case 'catch':
         return this.voice.catchphrase;
+      // --- Asking around, and jokes (sections 8.5 and 8.6).
+      case 'did':
+        // The deed without the doer: "Who broke the vase?", "Remember when you flooded the bathroom?"
+        return conjugate(this.phrase(content, null), { person: 2, plural: false, tense: 'past' });
+      case 'v':
+        return this.verb(content.verb);
+      case 'O':
+        return content.object ? (thought.act === 'Tease' ? this.named(content.object, 'O') : this.np(content.object, 'O').text) : null;
+      case 'RS':
+        return reason ? (thought.act === 'Tease' ? this.named(reason.subject, 'S') : this.np(reason.subject, 'S').text) : null;
+      case 'comp': {
+        if (content.object?.kind !== 'thing') return null;
+        // One word that can be made more of: "messier", "more ridiculous".
+        const words = this.lang.lexicon.known('adj', content.object.id, this.voice).filter((w) => !w.phrase && !w.text.includes(' '));
+        const word = words[this.rng.int(Math.max(1, words.length))];
+        return word ? comparative(word.text) : null;
+      }
+      case 'nick':
+        return thought.name ?? null;
+      case 'mimic':
+        return this.listener?.speech.catchphrase ?? null;
+      case 'outing': {
+        // What they are off to do, as a jaunt: "going for a bath", "off to watch TV".
+        const activity = reason?.object?.kind === 'thing' ? this.activity(reason.object.id) : null;
+        if (!activity) return null;
+        const jaunt = /^(?:take|have) (an? .+)$/i.exec(activity.phrase);
+        return jaunt ? `going for ${jaunt[1]}` : `off to ${activity.phrase}`;
+      }
+      case 'AsName': {
+        // How they feel, taken for their name: "Hi, Hungry."
+        if (content.object?.kind !== 'thing') return null;
+        const word = this.word('adj', content.object.id, content.amount);
+        return word && !word.phrase ? capitalise(word.text) : null;
+      }
+      case 'Self': {
+        // What the listener calls the speaker: Dad, or their name.
+        const listener = this.listener;
+        if (listener?.relations[this.speaker.id]?.role === 'parent') {
+          const kin = this.lang.lexicon.plain('kin', this.speaker.sex === 'f' ? 'mother' : 'father');
+          if (kin) return kin.text;
+        }
+        return this.speaker.name;
+      }
       default: {
         const colon = slot.indexOf(':');
         const name = slot.slice(0, colon);

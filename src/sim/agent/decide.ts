@@ -6,6 +6,7 @@ import type { Room, TilePos, WorldObject } from '../world/types.ts';
 import type { World } from '../world/world.ts';
 import { FEAR_FACTOR, fearOf, foodSource, thinksBroken, thinksEmpty, thinksHas, wishFor } from '../mind/mind.ts';
 import { hasNews, owesHomework } from '../talk/conversation.ts';
+import { hasBusiness } from '../talk/intrigue.ts';
 import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, SOCIAL_ACTIONS, SORRY, type ActionCatalog, type ActionDef } from './actions.ts';
 import { bedHours, energyState, hasQuirk, tileOf, type Character, type Option } from './character.ts';
 import { companyFactor } from './company.ts';
@@ -449,8 +450,12 @@ export function socialAppeal(sim: Sim, c: Character, other: Character, action: A
     if (other.meltdown) return null;
     const { score } = needScore(c, action, stale);
     const warmth = Math.max(0.2, 0.7 + affinity / 150);
-    const news = hasNews(sim, c, other);
-    return { score: score * warmth * (0.6 + c.personality.extraversion / 125) * shy * stale + (news ? NEWS_BONUS * stale : 0), why: news ? 'has something to tell' : NEED_INFO.social.low };
+    // A question to ask, someone to accuse, something to own up to: that will not wait for a chatty mood.
+    const business = hasBusiness(sim, c, other);
+    const news = business === null && hasNews(sim, c, other);
+    const base = score * warmth * (0.6 + c.personality.extraversion / 125) * shy * stale;
+    if (business) return { score: base + business.bonus * stale, why: business.why };
+    return { score: base + (news ? NEWS_BONUS * stale : 0), why: news ? 'has something to tell' : NEED_INFO.social.low };
   }
   if (action === HUG) {
     if (affinity < 35 || other.meltdown?.style === 'rage') return null;

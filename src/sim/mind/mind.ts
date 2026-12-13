@@ -10,6 +10,7 @@ import type { Sim } from '../sim.ts';
 import type { WorldObject } from '../world/types.ts';
 import { SEEN, believed, confidenceNow, findBelief, learn, subjectOfObject, ACT_ON, type Belief, type BeliefSource } from './beliefs.ts';
 import { attitude, concerns, feeling, memoriesAbout, remember, settle, type Attitude, type Memory } from './memory.ts';
+import { lookAround, noticeBroken, noticeMissing, sight, updateCases } from './secrets.ts';
 import { greet } from '../talk/conversation.ts';
 import { speak } from '../talk/speech.ts';
 import { objectRef, person, thing, voiceRef, type Clause, type Ref, type Thought } from './thought.ts';
@@ -81,7 +82,7 @@ export function foodSource(sim: Sim, object: WorldObject, action: ActionDef): Wo
   return best;
 }
 
-function sourceText(sim: Sim, source: BeliefSource): string {
+export function sourceText(sim: Sim, source: BeliefSource): string {
   if (source.kind === 'told') return ` ${sim.characters[source.by]?.name ?? 'Someone'} had said otherwise.`;
   if (source.kind === 'voice') return ' The Voice had said otherwise.';
   return '';
@@ -99,6 +100,8 @@ export function see(sim: Sim, c: Character, object: WorldObject): void {
     return;
   }
   const result = learn(c.beliefs, { subject, relation: 'works', object: value, confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
+  // Broken, and not by itself: who did that?
+  if (object.broken) noticeBroken(sim, c, object);
   const name = the(object.type.name);
   const lied = result.disproved !== null && result.disproved.source.kind !== 'seen' && result.disproved.source.kind !== 'dream';
   if (lied) {
@@ -145,6 +148,8 @@ export function lookForItems(sim: Sim, c: Character, source: WorldObject): void 
     }
     sim.record('found-out', c, text + (lied ? sourceText(sim, wrong.source) : ''), { object: source.index });
     say(sim, c, thoughts, { here });
+    // Somebody had it.
+    noticeMissing(sim, c, source, item);
   }
 }
 
@@ -173,7 +178,7 @@ export function lookInside(sim: Sim, c: Character, source: WorldObject): void {
 }
 
 /** A belief turned out false: they remember who told them (section 7). */
-function misled(sim: Sim, c: Character, wrong: Belief, text: string, clause: Clause): void {
+export function misled(sim: Sim, c: Character, wrong: Belief, text: string, clause: Clause): void {
   const by = wrong.source.kind === 'told' ? wrong.source.by : null;
   if (by !== null) {
     const relation = c.relations[by];
@@ -446,7 +451,7 @@ export function faceFear(sim: Sim, c: Character, fear: Fear, paid: boolean): voi
 // Desires
 // ---------------------------------------------------------------------------
 
-function addDesire(sim: Sim, c: Character, desire: Desire): boolean {
+export function addDesire(sim: Sim, c: Character, desire: Desire): boolean {
   if (c.desires.length >= MAX_DESIRES) return false;
   if (c.desires.some((d) => d.kind === desire.kind && d.person === desire.person && d.hobby === desire.hobby)) return false;
   c.desires.push(desire);
@@ -504,17 +509,28 @@ export function updateMind(sim: Sim, c: Character): void {
   if (hourly) {
     forgive(sim, c);
     updateDesires(sim, c);
+    updateCases(sim, c);
+  }
+  // Where they are: what happens in a room after they leave it, they do not see.
+  const room = sim.world.roomAtTile(c.level, Math.floor(c.x), Math.floor(c.y));
+  const here = room ? room.id : null;
+  if (here !== c.inRoom) {
+    if (c.inRoom !== null) c.leftRoom[c.inRoom] = sim.tick;
+    c.inRoom = here;
   }
   if (c.pose.asleep) return;
 
   // The things in the room they are in.
-  const room = sim.world.roomAtTile(c.level, Math.floor(c.x), Math.floor(c.y));
-  if (room) for (const object of sim.world.objectsIn(room)) see(sim, c, object);
+  if (room) {
+    for (const object of sim.world.objectsIn(room)) see(sim, c, object);
+    if (sim.deeds.length > 0) lookAround(sim, c, room.id);
+  }
 
   // The people in sight.
   for (const other of witnesses(sim, c)) {
     const last = c.lastSeen[other.id] ?? 0;
     c.lastSeen[other.id] = sim.tick;
+    sight(sim, c, other);
     // Someone using a thing shows that it works.
     const busy = other.task;
     if (busy && busy.object !== null && busy.phase === 'doing') see(sim, c, sim.world.objects[busy.object]!);

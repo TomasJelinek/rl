@@ -1,8 +1,8 @@
 import type { ActionDef } from '../agent/actions.ts';
 import { hasQuirk, type Character } from '../agent/character.ts';
 import { MIN_SCORE, appeal, inBedtime, isFree, suits } from '../agent/decide.ts';
-import { addShame, addStress } from '../agent/feelings.ts';
-import { NEEDS, clampNeed, type Need } from '../agent/needs.ts';
+import { addStress } from '../agent/feelings.ts';
+import { NEEDS, type Need } from '../agent/needs.ts';
 import { bond } from '../agent/social.ts';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE, dateAtTick } from '../core/calendar.ts';
 import { lowerFirst, fill } from '../core/text.ts';
@@ -13,7 +13,11 @@ import { attitudeTo, grievance, settleWith, thinksBroken, wronged } from '../min
 import { objectRef, person, thing, voiceRef, type Clause, type Ref, type Thought, type Tone } from '../mind/thought.ts';
 import type { Sim } from '../sim.ts';
 import type { WorldObject } from '../world/types.ts';
+import { dadJoke, failings, inclined, jokeAbout, jokeDue, land, landSelf, selfJoke, takeSides } from './humour.ts';
+import { hasBusiness, intrigueReply, intrigueTopics, standsBy } from './intrigue.ts';
+import { I, affinity, done, mark, more, short, toldLately, trustIn, type Candidate } from './moves.ts';
 import { VERB_ALIAS } from './realise.ts';
+import { caughtLying, deedOf, lies, plausibility, spots } from '../mind/secrets.ts';
 import { badNews, clauseOf, factOf, hearers, homeworkSubject, learnWord, readingTicks, speak, stance, takeIn } from './speech.ts';
 import type { Deal, Fact, Move, MoveData, Talk } from './types.ts';
 
@@ -29,8 +33,6 @@ const MAX_TURNS = 10;
 const MAX_TOPICS = 3;
 /** People who talked this lately do not greet each other again. */
 const GREET_EVERY = 2 * TICKS_PER_GAME_HOUR;
-/** Nobody tells the same person the same thing twice in this long. */
-const TELL_AGAIN = TICKS_PER_DAY;
 /** What a broken promise costs in Trust, and what a kept one earns. */
 const BROKEN_TRUST = 12;
 const KEPT_TRUST = 6;
@@ -43,17 +45,7 @@ const REMEMBERS_PROMISE = 14 * TICKS_PER_DAY;
 // Small helpers
 // ---------------------------------------------------------------------------
 
-function I(c: Character): Ref {
-  return person(c.id);
-}
-
-function trustIn(c: Character, other: Character): number {
-  return c.relations[other.id]?.trust ?? 50;
-}
-
-function affinity(c: Character, other: Character): number {
-  return c.relations[other.id]?.affinity ?? 0;
-}
+export { mark, toldLately };
 
 function worst(c: Character): { need: Need; value: number } {
   let need: Need = 'hunger';
@@ -78,15 +70,6 @@ function trouble(c: Character): Clause | null {
   if (low.value < 40) return feelsNeed(c, low.need);
   if (c.mood < -25) return feels(c, 'sadness', 30 - c.mood);
   return null;
-}
-
-export function mark(c: Character, listener: Character, key: string, tick: number): void {
-  c.told[`${listener.id}|${key}`] = tick;
-}
-
-export function toldLately(c: Character, listener: Character, key: string, tick: number, within = TELL_AGAIN): boolean {
-  const at = c.told[`${listener.id}|${key}`];
-  return at !== undefined && tick - at < within;
 }
 
 function timeOfDay(sim: Sim): 'morning' | 'day' | 'evening' | 'night' {
@@ -116,14 +99,9 @@ function labelOf(object: WorldObject, action: ActionDef): string {
   return lowerFirst(fill(action.label, object.type.name));
 }
 
-/** A real thing about someone that could be held against them, or laughed at. */
+/** A real thing about someone that could be held against them. */
 function failing(c: Character): string | null {
-  if (c.personality.neatness < 30) return 'messy';
-  if (c.personality.activity < 35) return 'lazy';
-  if (c.personality.kindness < 45) return 'mean';
-  if (c.personality.playfulness > 80) return 'silly';
-  if (c.attributes.agility < 5) return 'slow';
-  return null;
+  return failings(c).find((f) => f !== 'greedy' && f !== 'loud') ?? null;
 }
 
 /** A real thing about someone worth saying out loud. */
@@ -193,6 +171,11 @@ export function stepTalk(sim: Sim, talk: Talk): boolean {
   const said = speak(sim, speaker, move.thoughts, { to: listener, talk, it: talk.it, ...(move.gesture ? { gesture: move.gesture } : {}) });
   // No fresh way to say it: they leave it at that.
   if (!said) return false;
+  // What saying it brings about happens now that it has been said.
+  if (move.said) {
+    move.said();
+    delete move.said;
+  }
   if (said.hard) move.data = { ...move.data, hard: said.hard };
   if (said.sarcastic) move.data = { ...move.data, sarcastic: true };
   talk.turns++;
@@ -200,6 +183,8 @@ export function stepTalk(sim: Sim, talk: Talk): boolean {
   talk.it = subjectMatter(move.thoughts) ?? talk.it;
   talk.next = sim.tick + readingTicks(said.text);
   if (move.ends) talk.closing = true;
+  // A row draws the others in: whoever is listening takes a side (section 8.5).
+  if (talk.action === 'row' && talk.turns === 2) takeSides(sim, talk);
   return true;
 }
 
@@ -324,13 +309,6 @@ function opening(sim: Sim, talk: Talk, a: Character, b: Character): Move | null 
 // Choosing what to say (section 8.4)
 // ---------------------------------------------------------------------------
 
-interface Candidate {
-  key: string;
-  score: number;
-  about: string[];
-  make: () => Move;
-}
-
 /** A belief that is out of the ordinary, and so worth telling: something broken, mended, gone, or there for the taking. */
 function newsworthy(sim: Sim, c: Character, belief: Belief): boolean {
   if (confidenceNow(belief, sim.tick) < ACT_ON) return false;
@@ -360,6 +338,7 @@ function newsFor(me: Character, you: Character, belief: Belief): boolean {
 /** Whether one person has something to tell another: a reason to go and talk (section 8.4, Starting). */
 export function hasNews(sim: Sim, c: Character, other: Character): boolean {
   if (!sim.lang) return false;
+  if (hasBusiness(sim, c, other)) return true;
   return c.beliefs.some(
     (b) => newsworthy(sim, c, b) && newsFor(c, other, b) && !toldLately(c, other, factKey({ subject: b.subject, relation: b.relation, value: b.object }), sim.tick),
   );
@@ -395,8 +374,11 @@ function topics(sim: Sim, talk: Talk, me: Character, you: Character): Candidate[
   const wrong = grievance(me, you.id);
   if (wrong?.clause) {
     const clause: Clause = { ...wrong.clause, time: 'past' };
-    add('wrong', 60, [], () => ({ speaker: me.id, thoughts: [{ act: 'Accuse', tone: 'cold', content: clause }], topic: 'wrong', expects: true, data: { clause } }));
+    add('wrong', 60, [], () => ({ speaker: me.id, thoughts: [{ act: 'Accuse', tone: 'cold', content: clause }], topic: 'wrong', expects: true, data: { clause, what: wrong.what } }));
   }
+
+  // --- Deeds and what is known of them: questions, accusations, owning up, telling on, and tales (section 8.5).
+  intrigueTopics(sim, me, you, add, talk.topics);
 
   // --- News: what they know of the house that the other may not.
   for (const belief of me.beliefs) {
@@ -462,8 +444,9 @@ function topics(sim: Sim, talk: Talk, me: Character, you: Character): Candidate[
   me.recall.memories.forEach((memory) => {
     if (memory.source !== 'own' || !memory.clause || tick - memory.tick > TICKS_PER_DAY || Math.abs(memory.weight) < 20) return;
     if (memory.actor === you.id || memory.target === you.id || memory.what === 'misled') return;
-    // Nobody brings up what shames them.
+    // Nobody brings up what shames them, or lets slip in passing what they did: that is owned up to, or kept quiet.
     if (memory.what === 'caught' || (memory.what === 'walked-in' && memory.target === me.id)) return;
+    if (memory.deed !== undefined && memory.actor === me.id) return;
     const verb = memory.clause.verb;
     if (!lexicon.has('verb', VERB_ALIAS[verb] ?? verb)) return;
     const clause: Clause = { ...memory.clause, time: 'past' };
@@ -504,14 +487,15 @@ function topics(sim: Sim, talk: Talk, me: Character, you: Character): Candidate[
       expects: true,
     }));
   }
-  const fault = failing(you);
-  if (fault && me.personality.playfulness >= 60 && affinity(me, you) >= 0 && !you.sick && !you.meltdown) {
-    add(`tease:${fault}`, 8 + me.personality.playfulness / 8, [], () => ({
-      speaker: me.id,
-      thoughts: [{ act: 'Tease', tone: 'playful', content: { subject: I(you), verb: 'be', object: thing(fault), amount: 70 } }],
-      topic: 'tease',
-      expects: true,
-    }));
+  // A joke at the other's expense, built from something true about them (section 8.6); or at their own.
+  if (inclined(me) && jokeDue(sim, me) && !you.sick && !you.meltdown && me.stress < 70) {
+    if (me.humour.style === 'self-mocking') {
+      const own = selfJoke(sim, me);
+      if (own) add(`joke:${own.key}`, 12 + me.personality.playfulness / 8, [], () => more(me, own.thoughts, 'tease.self', { joke: own }));
+    } else if (affinity(me, you) >= 0 || me.personality.kindness < 45) {
+      const joke = jokeAbout(sim, me, you);
+      if (joke) add(`joke:${joke.key}`, 9 + me.personality.playfulness / 8 + (joke.apt ? 6 : 0) + (me.needs.fun < 50 ? 3 : 0), [], () => more(me, joke.thoughts, 'tease', { joke }));
+    }
   }
 
   // --- Small talk, the fallback: what they are set on, what they like, the hour.
@@ -577,18 +561,6 @@ function freshTopic(sim: Sim, talk: Talk, a: Character, b: Character): Move | nu
 // Answering (section 8.4, the reply table)
 // ---------------------------------------------------------------------------
 
-const done = (speaker: Character, thoughts: Thought[], topic: string, more: Partial<Move> = {}): Move => ({ speaker: speaker.id, thoughts, topic, expects: false, ...more });
-const more = (speaker: Character, thoughts: Thought[], topic: string, data?: MoveData, extra: Partial<Move> = {}): Move => ({
-  speaker: speaker.id,
-  thoughts,
-  topic,
-  expects: true,
-  ...(data ? { data } : {}),
-  ...extra,
-});
-/** A short answer that is all phrase: "Okay.", "Oh no.", "Me too." */
-const short = (c: Character, act: Thought['act'], kind: string, tone?: Tone): Thought => ({ act, kind, content: { subject: I(c), verb: 'say' }, ...(tone ? { tone } : {}) });
-
 /** A bystander who knows better says so (section 8.4, groups). Once per conversation. */
 function interjection(sim: Sim, talk: Talk, last: Move): Move | null {
   if (talk.joined || last.topic !== 'news' || !last.data?.fact) return null;
@@ -644,6 +616,9 @@ function childTwist(sim: Sim, me: Character, you: Character, last: Move): Move |
 function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null {
   const tick = sim.tick;
   const data = last.data ?? {};
+  // Deeds, tales and threats have a table of their own (section 8.5).
+  const intrigue = intrigueReply(sim, me, you, last);
+  if (intrigue !== undefined) return intrigue;
   switch (last.topic) {
     case 'greet': {
       mark(me, you, 'greet', tick);
@@ -775,6 +750,15 @@ function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null
       mark(me, you, 'how', tick);
       const about = attitudeTo(sim, me, you).word;
       if (about === 'cold' || about === 'hostile' || me.personality.kindness < 40) return done(me, [short(me, 'Disagree', 'dismiss')], 'vent.dismiss');
+      // "I am hungry." "Hi, Hungry. I am Dad." Not to someone who is really in a state.
+      const said = last.thoughts[0]?.content;
+      if (me.humour.style === 'dad' && said && you.stress < 60 && !you.sick && !toldLately(me, you, 'dad-joke', tick, 6 * TICKS_PER_GAME_HOUR) && sim.rng.next() < 0.5) {
+        const joke = dadJoke(said);
+        if (joke) {
+          mark(me, you, 'dad-joke', tick);
+          return more(me, joke.thoughts, 'tease', { joke });
+        }
+      }
       // "Me too" only for the very thing complained of.
       const of = last.thoughts[0]?.content.object;
       if (need && NEEDS.includes(need) && me.needs[need] < 45 && of?.kind === 'thing' && of.id === need) return done(me, [{ act: 'Agree', kind: 'me-too', content: feelsNeed(me, need) }], 'vent.me-too');
@@ -846,6 +830,12 @@ function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null
       if (me.homework === 'done') {
         return more(me, [{ act: 'Inform', content: { subject: I(me), verb: 'do', object: thing('homework'), time: 'perfect' } }], 'permission.claim', data);
       }
+      // Not done, and says it is (section 8.5): once a day at most.
+      // Not to someone who would not believe a word of it.
+      if (!toldLately(me, you, 'homework-lie', tick) && plausibility(you, me) >= 50 && lies(sim, me)) {
+        mark(me, you, 'homework-lie', tick);
+        return more(me, [{ act: 'Inform', content: { subject: I(me), verb: 'do', object: thing('homework'), time: 'perfect' } }], 'permission.claim', { ...data, lie: true });
+      }
       const heated = me.stress >= 60 || (me.personality.calm < 35 && me.mood < -20);
       if (heated) return stormOff(sim, me, you, data);
       // The weak-willed bargain: a trade, and a promise.
@@ -865,6 +855,11 @@ function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null
     }
     case 'permission.claim': {
       const fact: Fact = { subject: homeworkSubject(you.id), relation: 'homework', value: 'done' };
+      // A perceptive parent may see through it there and then.
+      if (data.lie && spots(sim, me, you)) {
+        caughtLying(sim, me, you, 'the homework');
+        return done(me, [short(me, 'Disagree', 'not-believe', 'cold')], 'permission.no', { ends: true });
+      }
       if (takeIn(sim, me, fact, { kind: 'told', by: you.id }, trustIn(me, you))) {
         allow(sim, you, me, data);
         return done(me, [short(me, 'Agree', 'accept')], 'permission.yes', { ends: true });
@@ -895,6 +890,8 @@ function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null
 
     // --- A wrong brought up: apologise, or brush it off.
     case 'wrong': {
+      // Accused, they say: and so they were, by someone who still thinks they did it.
+      if (data.what === 'accused' && standsBy(sim, me, you)) return more(me, [{ act: 'Accuse', kind: 'admit', tone: 'cold', content: { subject: I(you), verb: 'do' } }], 'wrong.dismiss');
       const sorry = me.desires.some((d) => d.kind === 'make-up' && d.person === you.id) || me.personality.kindness >= 55;
       if (sorry) {
         const thought: Thought = { act: 'Apologise', tone: 'ashamed', content: { subject: I(me), verb: 'apologise-to', object: I(you) } };
@@ -955,25 +952,25 @@ function reply(sim: Sim, me: Character, you: Character, last: Move): Move | null
     case 'praise':
       bond(me, you, 1, 0);
       return done(me, [{ act: 'Thank', tone: 'warm', content: { subject: I(me), verb: 'thank', object: I(you) } }], 'thanks');
-    case 'tease': {
-      const thick = me.personality.calm >= 45 && me.stress < 50 && affinity(me, you) >= 10;
-      if (!thick) {
-        addStress(sim, me, 5);
-        addShame(me, 4);
-        bond(you, me, 0, -2);
-        return done(me, [short(me, 'Disagree', 'offence', 'angry')], 'tease.hurt');
-      }
-      bond(me, you, 1);
-      me.needs.fun = clampNeed(me.needs.fun + 3);
-      you.needs.fun = clampNeed(you.needs.fun + 3);
-      const fault = failing(you);
-      if (fault && me.personality.playfulness >= 60) {
-        return more(me, [{ act: 'Tease', tone: 'playful', content: { subject: I(you), verb: 'be', object: thing(fault), amount: 70 } }], 'tease.back');
-      }
-      return done(me, [short(me, 'Agree', 'laugh', 'playful')], 'tease.laugh');
+    case 'tease':
+    case 'tease.back': {
+      // How it lands: laughed along with, answered in kind, or taken badly (section 8.6).
+      const joke = data.joke;
+      if (!joke) return done(me, [short(me, 'Agree', 'laugh', 'playful')], 'tease.laugh');
+      const landing = land(sim, you, me, joke);
+      const extra = landing.gesture ? { gesture: landing.gesture } : {};
+      if (landing.comeback && last.topic === 'tease') return more(me, landing.thoughts, 'tease.back', { joke: landing.comeback }, extra);
+      if (landing.comeback) return done(me, [short(me, 'Agree', 'laugh', 'playful')], 'tease.laugh');
+      if (landing.reaction === 'laughs' || landing.reaction === 'groans') return done(me, landing.thoughts, `tease.${landing.reaction}`, extra);
+      return done(me, landing.thoughts, 'tease.hurt', { ...extra, ends: landing.reaction !== 'hurt' });
     }
-    case 'tease.back':
-      return done(me, [short(me, 'Agree', 'laugh', 'playful')], 'tease.laugh');
+    case 'tease.self': {
+      // A joke at their own expense offends nobody: a laugh, or a kind word.
+      const laughs = data.joke ? landSelf(sim, you, data.joke) : 0;
+      if (hearers(sim, you).includes(me) && me.react?.icon === '😂') return done(me, [short(me, 'Agree', 'laugh', 'playful')], 'tease.laugh');
+      if (me.personality.kindness >= 60 && laughs === 0) return more(me, [{ act: 'Comfort', tone: 'warm', content: { subject: I(me), verb: 'comfort', object: I(you) } }], 'vent.comfort');
+      return done(me, [short(me, 'Disagree', 'groan')], 'tease.groans');
+    }
 
     // --- Small talk.
     case 'wish':
@@ -1132,11 +1129,21 @@ export function updateDeals(sim: Sim): void {
     const to = sim.characters[deal.to]!;
     const object = deal.object === undefined ? null : sim.world.objects[deal.object]!;
     const kept = deal.what === 'homework' ? by.homework === 'done' : deal.done === true;
-    // Mended by someone else in the meantime: nothing is owed any more.
-    const moot = !kept && deal.what === 'repair' && (object === null || !object.broken);
+    // Mended, or cleaned, by someone else in the meantime: nothing is owed any more.
+    const moot = !kept && ((deal.what === 'repair' && (object === null || !object.broken)) || (deal.what === 'hush' && (object === null || object.dirt < 20)));
     if (!kept && !moot && sim.tick < deal.due) continue;
     sim.deals.splice(sim.deals.indexOf(deal), 1);
     if (moot) continue;
+    if (deal.what === 'hush') {
+      // The price of silence: paid, and nothing more is said; not paid, and a parent hears of it.
+      const deed = deal.deed === undefined ? null : deedOf(sim, deal.deed);
+      if (kept && deed && !deed.paid.includes(to.id)) deed.paid.push(to.id);
+      if (!kept && deal.deed !== undefined) {
+        to.tellOn = { deed: deal.deed, until: sim.tick + TICKS_PER_DAY };
+        sim.record('told-on', to, `${by.name} did not pay for ${to.name}'s silence. ${to.name} is going to tell.`, { person: by.id });
+      }
+      continue;
+    }
     const relation = to.relations[by.id];
     const what = deal.what === 'homework' ? 'the homework' : `mending ${object ? `the ${lowerFirst(object.type.name)}` : 'it'}`;
     const clause: Clause = { subject: person(by.id), verb: 'promise', object: person(to.id), time: 'past' };

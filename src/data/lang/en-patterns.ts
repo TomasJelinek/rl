@@ -13,10 +13,15 @@
  *   {to,} {,to}  the listener's name, if the speaker cares to use it    {to!}  always
  *   {report}  how they know, in short   {reported}  the content as something seen or said
  *   {p:x}  a set phrase                 {e:x}  an exclamation
+ *   {did}  the deed without the doer, in the past: "broke the vase"
+ *   {v} {O}  the verb and the object alone   {RS}  who or what the reason is about
+ *   {comp}  the state as "more so": "messier"
+ *   {nick}  a nickname   {mimic}  the listener's catchphrase   {outing}  what they are off to do
+ *   {AsName} {Self}  for the oldest joke there is: "Hi, Hungry. I am Dad."
  *
  * Tags say when a pattern fits: what the thought holds (feel, world, you,
  * self, reason, report), the voice (terse, chatty, polite, rude, hot, child,
- * teen, adult, sarcastic), the tone, and `k:<kind>` for one particular kind
+ * teen, adult, sarcastic), the tone, `nick` for a thought that carries a nickname, and `k:<kind>` for one particular kind
  * of thought. `!tag` means "not".
  */
 export const EN_PATTERNS: readonly string[] = [
@@ -55,6 +60,11 @@ export const EN_PATTERNS: readonly string[] = [
   'Inform | k:said-so | {p:said-so}.',
   'Inform | k:catch | {catch}.',
   'Inform | k:catch child | {catch}!',
+  'Inform | k:gossip | {p:gossip}? {C}.',
+  'Inform | k:gossip excited | {p:gossip}? {C}!',
+  'Inform | k:gossip !child | {p:gossip.hush}. {C}.',
+  'Inform | k:gossip chatty | {p:gossip}{,to}? {C}.',
+  'Inform | k:gossip terse | {C}.',
 
   // --- Ask
   'Ask | k:how | {p:how-are-you}{,to}?',
@@ -68,6 +78,10 @@ export const EN_PATTERNS: readonly string[] = [
   'Ask | k:is !terse | {to,}{Q}?',
   'Ask | k:your-turn | {p:your-turn}?',
   'Ask | k:really | {p:really}?',
+  'Ask | k:who | Who {did}?',
+  'Ask | k:who !terse | {to,}who {did}?',
+  'Ask | k:who !terse | {to,}do you know who {did}?',
+  'Ask | k:who !neutral | {opener}. Who {did}?',
 
   // --- Propose
   'Propose | k:together polite | Would you like to {vp} with me{,to}?',
@@ -100,6 +114,13 @@ export const EN_PATTERNS: readonly string[] = [
   'Request | k:stop | {p:stop}{,to}!',
   'Request | k:plead | {p:please}!',
   'Request | k:plead | {p:please}{,to}!',
+  'Request | k:enough | {p:enough}, {to!}.',
+  'Request | k:enough hot | {p:enough}, {to!}!',
+  'Request | k:apologise | {Vp}.',
+  'Request | k:apologise hot | {Vp}. Now.',
+  'Request | k:leave-alone | Leave {O} alone{,to}!',
+  'Request | k:leave-alone | {to,}leave {O} alone.',
+  'Request | k:leave-alone | Stop {ving}{,to}.',
 
   // --- Offer, Promise, Threaten
   'Offer | reason | If {R}, {C}.',
@@ -158,22 +179,64 @@ export const EN_PATTERNS: readonly string[] = [
   'Accuse | !terse !cold | {opener}! {C}!',
   'Accuse | k:admit | {p:admit-it}!',
   'Deny | | {p:it-was-not-me}!',
-  'Deny | | {p:disagree}! {p:it-was-not-me}!',
-  'Deny | reason | {p:disagree}. {R}.',
+  'Deny | | No! {p:it-was-not-me}!',
+  'Deny | reason !k:point | {p:disagree}. {R}.',
+  'Deny | k:blame reason | {p:it-was-not-me}. {R}!',
+  'Deny | k:blame reason | {p:it-was-not-me}! It was {RS}!',
+  'Deny | k:point reason | It was {RS}.',
+  'Deny | k:point reason | {R}.',
+  'Deny | k:point reason | Not me. It was {RS}.',
+  'Deny | k:point reason !terse | I think it was {RS}.',
+  'Deny | k:fault | {p:not-my-fault}!',
   'Confess | | {p:it-was-me}.',
   'Confess | polite | {p:it-was-me}. {p:sorry}.',
+  'Confess | k:own-up | {to,}I have to tell you something. {C}.',
+  'Confess | k:own-up | {opener}. {C}. {p:sorry}.',
+  'Confess | k:own-up | {C}. {p:sorry}{,to}.',
+  'Confess | k:own-up child | {to!}? {C}. {p:sorry}!',
 
   // --- Tease, Comfort, Remind
   'Tease | | {C}{,insult}.',
   'Tease | playful | {opener}, {C}!',
   'Tease | !polite | You are such {an:insult}.',
-  'Tease | child | {C}! {p:laugh}!',
+  'Tease | child | {C}! {p:giggle}!',
+  'Tease | k:callback | Careful{,to}. Do not {vp} again.',
+  'Tease | k:callback | Remember when {C}?',
+  'Tease | k:callback !terse | {opener}, remember when {C}?',
+  'Tease | k:callback | Who {did}? Oh yes. You.',
+  'Tease | k:callback | At least I never {did}.',
+  'Tease | k:callback child | {C}! {p:giggle}!',
+  'Tease | k:outing nick | {outing}, {nick}?',
+  'Tease | k:outing nick | {outing} again, {nick}?',
+  'Tease | k:outing nick | Look out. {nick} is {outing}.',
+  'Tease | k:nick nick | {p:greet.day}, {nick}.',
+  'Tease | k:nick nick | Here comes {nick}!',
+  'Tease | k:nick nick | Well, if it is not {nick}.',
+  'Tease | k:exaggerate | You {v} so much, {O} is jealous.',
+  'Tease | k:exaggerate | Even {O} has had enough of how much you {v}.',
+  'Tease | k:exaggerate | You {v} more than {O}.',
+  'Tease | k:exaggerate child | You {v} more than {O}! {p:giggle}!',
+  'Tease | k:compare | You {v} like {O}.',
+  'Tease | k:compare | You {v} more than {O}.',
+  'Tease | k:compare | {O} is scared of how much you {v}.',
+  'Tease | k:worse reason | You are {comp} than {RS}.',
+  'Tease | k:worse reason | Nobody is {comp} than you. Not even {RS}.',
+  'Tease | k:worse reason child | You are {comp} than {RS}! {p:giggle}!',
+  "Tease | k:mimic | Let me guess. '{mimic}'?",
+  "Tease | k:mimic | '{mimic}', '{mimic}'. That is all you ever say.",
+  "Tease | k:mimic child | '{mimic}'! '{mimic}'! {p:giggle}!",
+  'Tease | k:self | Well, {C}. {p:self-mock}.',
+  'Tease | k:self | Who {did}? Me. {p:self-mock}.',
+  'Tease | k:self | {C}. {p:self-mock}.',
+  'Tease | k:dad | Hi, {AsName}. I am {Self}.',
+  'Tease | k:dad | Hello, {AsName}. I am {Self}. Nice to meet you.',
   'Comfort | | {p:comfort}{,to}.',
   'Comfort | chatty | {opener}. {p:comfort}{,to}.',
   'Comfort | child | {p:comfort}!',
   'Remind | | {C}.',
   'Remind | chatty | Remember, {C}.',
   'Remind | hot | {C}!',
+  'Remind | k:scold | {p:scold}{,to}.',
 
   // --- Agree
   'Agree | | {p:agree}.',
@@ -193,6 +256,8 @@ export const EN_PATTERNS: readonly string[] = [
   'Agree | k:forgive | {p:forgive}.',
   'Agree | k:welcome | {p:welcome}.',
   'Agree | k:nothing | {p:nothing}.',
+  'Agree | k:i-see | {p:i-see}.',
+  'Agree | k:give-in | {p:give-in}.',
 
   // --- Disagree
   'Disagree | report !k:insist | {p:disagree}. {C}. {report}.',
@@ -211,6 +276,8 @@ export const EN_PATTERNS: readonly string[] = [
   'Disagree | k:offence | {p:stop}! {p:groan}.',
   'Disagree | k:groan | {p:groan}.',
   'Disagree | k:dunno | {p:dunno}.',
+  'Disagree | k:not-believe | {p:not-believe}.',
+  'Disagree | k:not-believe hot | {p:not-believe}!',
 
   // --- Refuse
   'Refuse | reason !k:first | {p:refuse}. {R}.',

@@ -298,6 +298,21 @@ export function capitalise(text: string): string {
   return i < 0 ? text : text.slice(0, i) + text[i]!.toUpperCase() + text.slice(i + 1);
 }
 
+const COMPARATIVES: Record<string, string> = { good: 'better', bad: 'worse', fun: 'more fun' };
+
+/** "messy" → "messier", "slow" → "slower", "ridiculous" → "more ridiculous" */
+export function comparative(adjective: string): string {
+  const word = adjective.toLowerCase();
+  const known = COMPARATIVES[word];
+  if (known) return known;
+  const syllables = (word.match(/[aeiouy]+/g) ?? []).length;
+  if (/[^aeiou]y$/.test(word) && syllables <= 3) return `${word.slice(0, -1)}ier`;
+  if (syllables > 1 && !/(le|ow|er)$/.test(word)) return `more ${word}`;
+  if (word.endsWith('e')) return `${word}r`;
+  if (/^[^aeiou]*[aeiou][bdgmnpt]$/.test(word)) return `${word}${word.slice(-1)}er`;
+  return `${word}er`;
+}
+
 /** "a, b and c" */
 export function list(words: readonly string[]): string {
   if (words.length <= 1) return words.join('');
