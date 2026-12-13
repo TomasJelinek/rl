@@ -586,6 +586,12 @@ class Wording {
         return this.verb(content.verb);
       case 'O':
         return content.object ? (thought.act === 'Tease' ? this.named(content.object, 'O') : this.np(content.object, 'O').text) : null;
+      case 'is-O': {
+        // "is the guitar", "are the toys".
+        if (!content.object) return null;
+        const o = this.np(content.object, 'S');
+        return `${be(o.person, o.plural)} ${o.text}`;
+      }
       case 'RS':
         return reason ? (thought.act === 'Tease' ? this.named(reason.subject, 'S') : this.np(reason.subject, 'S').text) : null;
       case 'comp': {

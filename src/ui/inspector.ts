@@ -24,7 +24,9 @@ import {
   stressWord,
   talkLines,
   tasteLines,
+  voiceLines,
 } from './words.ts';
+import { canJudge } from '../sim/voice/voice.ts';
 
 /** How often the slow parts (the story line and the three tabs) are read again, in real milliseconds. */
 const MIND_REFRESH = 400;
@@ -108,6 +110,8 @@ export class Inspector {
   private readonly why = el('div', 'why');
   private readonly progress = el('div', 'fill');
   private readonly progressBar = el('div', 'bar progress');
+  private readonly judgeRow = el('div', 'judge');
+  private readonly judged = el('span', 'judge-what');
   private readonly sentence = el('div', 'sentence');
   private readonly states = el('div', 'states');
   private readonly needs = new Map<Need, NeedRow>();
@@ -153,8 +157,17 @@ export class Inspector {
     how.append(this.sentence, this.states);
 
     this.progressBar.append(this.progress);
+    // Praise or a scolding for what they have just finished (section 9.7).
+    const praise = el('button', 'judge-button', '👍 Praise');
+    praise.title = 'They will do it a little more readily from now on';
+    praise.addEventListener('click', () => this.shownFor >= 0 && this.sim.enqueue({ type: 'praise', character: this.shownFor }));
+    const scold = el('button', 'judge-button', '👎 Scold');
+    scold.title = 'They will do it a little less readily from now on. It adds a little Stress';
+    scold.addEventListener('click', () => this.shownFor >= 0 && this.sim.enqueue({ type: 'scold', character: this.shownFor }));
+    this.judgeRow.append(this.judged, praise, scold);
+    this.judgeRow.hidden = true;
     const now = el('div', 'section');
-    now.append(this.doing, this.why, this.progressBar);
+    now.append(this.doing, this.why, this.progressBar, this.judgeRow);
 
     const needs = el('div', 'needs');
     for (const need of NEEDS) {
@@ -246,6 +259,9 @@ export class Inspector {
     setText(this.doing, `${c.name} is ${describe(this.sim, c)}.`);
     const task = c.task;
     setText(this.why, task ? `Why: ${task.why}` : 'Why: nothing needs doing');
+    const judging = canJudge(this.sim, c);
+    this.judgeRow.hidden = !judging;
+    if (judging) setText(this.judged, `Just finished ${c.lastDone!.doing}:`);
     this.progressBar.hidden = !task || task.phase !== 'doing';
     if (task && task.phase === 'doing') {
       this.progress.style.width = `${Math.round((1 - task.ticksLeft / task.totalTicks) * 100)}%`;
@@ -389,6 +405,7 @@ export class Inspector {
       ['Looking into', caseLines(this.sim, c)],
       ['Believes', beliefLines(this.sim, c)],
       ['Remembers', memoryLines(this.sim, c, SHOWN_MEMORIES)],
+      ['The Voice', voiceLines(this.sim, c)],
     ];
     const key = [
       c.id,
@@ -423,6 +440,7 @@ export class Inspector {
     }
     add(parts[2]![0], parts[2]![1]);
     add(parts[3]![0], parts[3]![1]);
+    add(parts[4]![0], parts[4]![1]);
     if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
     this.mind.replaceChildren(...rows);
   }

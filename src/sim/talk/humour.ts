@@ -252,8 +252,12 @@ function materials(sim: Sim, joker: Character, target: Character): Joke[] {
   return jokes;
 }
 
-/** The best joke this joker has on this target just now, or null if there is nothing to work with. */
-export function jokeAbout(sim: Sim, joker: Character, target: Character): Joke | null {
+/**
+ * The best joke this joker has on this target just now, or null if there is
+ * nothing to work with. Sent by the Voice (`ordered`), they make it whether
+ * or not it is kind, fresh or wise.
+ */
+export function jokeAbout(sim: Sim, joker: Character, target: Character, ordered = false): Joke | null {
   const style = STYLE_KINDS[joker.humour.style];
   const kind = joker.personality.kindness >= 55;
   const mean = joker.personality.kindness < 45 || joker.humour.style === 'mean';
@@ -261,16 +265,15 @@ export function jokeAbout(sim: Sim, joker: Character, target: Character): Joke |
   let best: Joke | null = null;
   let bestScore = -Infinity;
   for (const joke of materials(sim, joker, target)) {
-    if (target.butt[joke.key]?.snapped) continue;
     const use = joker.jokes[joke.key];
-    if (use && sim.tick - use.last < SAME_JOKE) continue;
+    if (!ordered && (target.butt[joke.key]?.snapped || (use && sim.tick - use.last < SAME_JOKE))) continue;
     // Told twice and nobody laughed: it is dropped, and so is one that has had its three goes. A family gag comes back, but not every day.
     const stale = staleness(sim, joker, joke.key);
     const running = isRunning(joker, joke.key);
-    if (running ? sim.tick - use!.last < RUNNING_EVERY : stale >= 3 || (stale >= 2 && use!.laughs < 2)) continue;
+    if (!ordered && (running ? sim.tick - use!.last < RUNNING_EVERY : stale >= 3 || (stale >= 2 && use!.laughs < 2))) continue;
     // Kind people steer away from where it hurts; mean ones aim for it, once they have learnt where that is.
     const sore = known.includes(joke.topic);
-    if (kind && (joke.harsh || sore)) continue;
+    if (!ordered && kind && (joke.harsh || sore)) continue;
     let score = joke.kind === 'outing' ? 40 : joke.kind === 'callback' ? 30 : joke.kind === 'nick' ? 26 : joke.kind === 'mimic' ? 16 : 20;
     if (style.includes(joke.kind)) score += 8;
     if (mean && sore) score += 10;

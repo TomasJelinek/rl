@@ -162,7 +162,7 @@ export class Hud {
     status.append(
       this.news,
       this.now,
-      el('div', 'hint', 'Click a person · right-click a thing or another person to give an order · Q/E turn · wheel zoom · X peek below'),
+      el('div', 'hint', 'Click a person · Enter to speak as the Voice · right-click a thing or another person to give an order · Q/E turn · wheel zoom · X peek below'),
     );
 
     this.tooltip.hidden = true;

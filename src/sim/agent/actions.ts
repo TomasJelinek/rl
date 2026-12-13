@@ -130,6 +130,21 @@ export const REPAIR: ActionDef = {
   effects: { fun: -2, energy: -2 },
 };
 
+/** Lying down to sleep where nobody sleeps: the Voice's "Sleep in the bathtub" (section 9.3). */
+export const DOZE: ActionDef = {
+  id: 'doze',
+  label: 'Sleep in {name}',
+  doing: 'asleep in {name}',
+  icon: '💤',
+  minutes: 90,
+  effects: { energy: 20 },
+  pose: 'lie',
+  on: true,
+  sleep: true,
+  autonomous: false,
+  moodlet: { id: 'stiff', label: 'slept somewhere hard', value: -4, hours: 3 },
+};
+
 /** Falling asleep on the spot when Energy runs out. Not tied to any object. */
 export const COLLAPSE: ActionDef = {
   id: 'collapse',
@@ -312,7 +327,12 @@ export class ActionCatalog {
       items.push({ action, blocked: object.broken ? 'broken' : null });
     }
     if (object.dirt >= WORTH_CLEANING) items.push({ action: CLEAN, blocked: null });
+    // Somewhere to lie that is no bed: only the Voice would think of it.
+    const own = this.own(object.type.id);
+    if (own.some((a) => a.on && a.pose === 'lie') && !own.some((a) => a.sleep)) items.push({ action: DOZE, blocked: null });
     items.push({ action: LOOK, blocked: null }, { action: KICK, blocked: null });
+    // What has been put out of sight cannot be used for anything.
+    if (object.hidden) for (const item of items) item.blocked = 'gone';
     return items;
   }
 
@@ -332,4 +352,4 @@ export class ActionCatalog {
 }
 
 const NONE: readonly ActionDef[] = [];
-const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, SULK, CRY, MESS, FETCH].map((a) => [a.id, a]));
+const GENERIC = new Map<string, ActionDef>([LOOK, KICK, CLEAN, REPAIR, DOZE, SULK, CRY, MESS, FETCH].map((a) => [a.id, a]));

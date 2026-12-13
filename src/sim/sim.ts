@@ -5,22 +5,23 @@ import { NATURAL_AFFINITY, START_TRUST, addStress, react, relieve } from './agen
 import { endTask, startTask, updateLife, updateMood, whyNot } from './agent/life.ts';
 import { startSocial } from './agent/social.ts';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE, dateAtTick, type GameDate } from './core/calendar.ts';
-import { confidenceNow, subjectOfObject } from './mind/beliefs.ts';
 import { Concepts } from './mind/concepts.ts';
 import { fearOf, forgetEmpty } from './mind/mind.ts';
-import { CERTAIN, deedOf, deedText, learnCulprit, mended, type Deed } from './mind/secrets.ts';
+import { remember } from './mind/memory.ts';
+import { deedOf, mended, type Deed } from './mind/secrets.ts';
 import { objectRef, person, type Clause, type Thought } from './mind/thought.ts';
 import { Rng } from './core/rng.ts';
 import { fill, lowerFirst, the } from './core/text.ts';
 import { startWalk, stepWalk, type Emit, type WalkEventKind } from './agent/walk.ts';
 import { updateDeals } from './talk/conversation.ts';
 import { Language, type LanguagePack } from './talk/pack.ts';
-import { stance, takeIn } from './talk/speech.ts';
 import { playCues } from './talk/humour.ts';
 import { checkHomework } from './talk/intrigue.ts';
 import { forgetOldTalk } from './talk/moves.ts';
-import type { Cue, Deal, Fact, Nickname, Talk, Utterance } from './talk/types.ts';
-import type { DoorState, MapData, ObjectTypeDef, TilePos } from './world/types.ts';
+import type { Cue, Deal, Nickname, Talk, Utterance } from './talk/types.ts';
+import type { VoiceToken } from './voice/grammar.ts';
+import { answerAppeal, judge, setHidden, tellDeed, tellFact, updateVoice, voiceSays, type Appeal, type VoicePromise } from './voice/voice.ts';
+import type { DoorState, MapData, ObjectTypeDef, TilePos, WorldObject } from './world/types.ts';
 import { World } from './world/world.ts';
 
 /**
@@ -44,7 +45,16 @@ export type Command =
    */
   | { type: 'tell'; character: number; object: number; relation: 'works' | 'holds' | 'has'; value: boolean; item?: string }
   /** The Voice tells a character who did something: a secret revealed, or a lie planted (sections 8.5 and 9.4). */
-  | { type: 'tell-deed'; character: number; deed: number; culprit: number };
+  | { type: 'tell-deed'; character: number; deed: number; culprit: number }
+  /** The Voice says a sentence from the Voice bar: a command, a statement, a question or a promise (section 9.2). */
+  | { type: 'say'; character: number; words: VoiceToken[] }
+  /** Praise or a scolding for what they have just finished (section 9.7). */
+  | { type: 'praise'; character: number }
+  | { type: 'scold'; character: number }
+  /** The Voice answers a character who turned to it (section 9.9). */
+  | { type: 'answer'; appeal: number; choice: number }
+  /** Putting a small thing out of sight, or back (section 9.8). */
+  | { type: 'hide'; object: number; hidden: boolean };
 
 export type EventKind =
   | WalkEventKind
@@ -115,7 +125,17 @@ export type EventKind =
   | 'offended'
   | 'nickname'
   | 'running-joke'
-  | 'prank-war';
+  | 'prank-war'
+  // The Voice (section 9).
+  | 'voice'
+  | 'answered'
+  | 'promised'
+  | 'promise-kept'
+  | 'promise-broken'
+  | 'praised'
+  | 'scolded'
+  | 'appeal'
+  | 'appeal-ignored';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -164,6 +184,8 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'nickname',
   'running-joke',
   'prank-war',
+  'promise-kept',
+  'promise-broken',
 ]);
 
 /**
@@ -273,6 +295,15 @@ export class Sim {
   readonly nicknames: Nickname[] = [];
   /** Lines waiting for their moment: answers called across a room. */
   readonly cues: Cue[] = [];
+  /** What the Voice has promised and not yet delivered (section 9.6). */
+  readonly promises: VoicePromise[] = [];
+  promiseCount = 0;
+  /** Characters waiting for the Voice to answer them (section 9.9). */
+  readonly appeals: Appeal[] = [];
+  appealCount = 0;
+  errandCount = 0;
+  /** How often the Voice was told something against better knowledge. The log does not say which answers those were. */
+  liesToVoice = 0;
   /** Reports from the walking code. */
   readonly walkEmit: Emit = (kind, c, detail) => this.recordWalk(kind, c, detail);
 
@@ -333,6 +364,7 @@ export class Sim {
     if (this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
     if (this.tick % TICKS_PER_GAME_HOUR === 0) this.hourly();
     if (this.cues.length > 0) playCues(this);
+    if (this.tick % TICKS_PER_GAME_MINUTE === 0) updateVoice(this);
     for (const c of this.characters) {
       updateLife(this, c);
       stepWalk(this.world, c, this.walkEmit);
@@ -347,14 +379,14 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 6,
+      version: 7,
       tick: this.tick,
       rng: this.rng.state,
       wordRng: this.wordRng.state,
       doors: this.world.doors.map((d) => d.state),
       doorLocks: this.world.doors.map((d) => d.lockedBy),
       rooms: this.world.rooms.map((r) => ({ user: r.user, queue: [...r.queue] })),
-      objects: this.world.objects.map((o) => ({ users: [...o.users], dirt: o.dirt, broken: o.broken, stock: o.stock, items: { ...o.items } })),
+      objects: this.world.objects.map((o) => ({ users: [...o.users], dirt: o.dirt, broken: o.broken, stock: o.stock, items: { ...o.items }, hidden: o.hidden })),
       characters: structuredClone(this.characters),
       talks: structuredClone(this.talks),
       talkCount: this.talkCount,
@@ -366,6 +398,12 @@ export class Sim {
       deedCount: this.deedCount,
       nicknames: structuredClone(this.nicknames),
       cues: structuredClone(this.cues),
+      promises: structuredClone(this.promises),
+      promiseCount: this.promiseCount,
+      appeals: structuredClone(this.appeals),
+      appealCount: this.appealCount,
+      errandCount: this.errandCount,
+      liesToVoice: this.liesToVoice,
     };
   }
 
@@ -441,56 +479,13 @@ export class Sim {
       case 'do': {
         const c = this.characters[command.character];
         const object = this.world.objects[command.object];
-        // Only what the menu offers can be ordered: no second stages, no mending what is whole.
-        const offered = object ? this.catalog.menu(object).find((item) => item.action.id === command.action) : undefined;
-        if (!c || !object || !offered) break;
-        const action = offered.action;
-        if (this.tooUpset(c)) break;
-        // An order that cannot be carried out is refused, and nothing is dropped for it.
-        const cannot = (reason: string): void =>
-          this.record('refused', c, `${c.name} cannot ${lowerFirst(fill(action.label, object.type.name))}: ${reason}.`, { object: object.index });
-        const reason = offered.blocked !== null ? `${the(object.type.name)} is ${offered.blocked}` : whyNot(this, c, object, action);
-        if (reason !== null) {
-          cannot(reason);
-          break;
-        }
-        // Otherwise the character always obeys (section 9.3): whatever they were doing stops.
-        // But an order that goes against the grain builds up Stress (section 4.7).
-        const wanted = appeal(this, c, object, action);
-        const unwelcome = wanted === null || wanted.score < MIN_SCORE;
-        const interrupted = c.task !== null && !c.task.commanded;
-        // Being sent into what they dread costs double (section 4.6).
-        const dreaded = fearOf(this, c, object, action) !== null;
-        endTask(this, c, false);
-        if (startTask(this, c, object, action, true, 'the Voice said so')) {
-          if (dreaded && c.task) c.task.dreaded = true;
-          this.resent(c, unwelcome || dreaded, interrupted, dreaded);
-        } else cannot('there is no way there');
+        if (c && object) this.order(c, object, command.action);
         break;
       }
       case 'do-to': {
         const c = this.characters[command.character];
         const other = this.characters[command.target];
-        const action = socialAction(command.action);
-        if (!c || !other || !action || c === other) break;
-        if (this.tooUpset(c)) break;
-        const cannot = (reason: string): void =>
-          this.record('refused', c, `${c.name} cannot ${lowerFirst(action.label.replace('{name}', other.name))}: ${reason}.`, { person: other.id });
-        const at = tileOf(other);
-        if (other.pose.asleep) {
-          cannot(`${other.name} is asleep`);
-          break;
-        }
-        if (other.activity === 'on-stairs' || this.world.roomAtTile(at.level, at.x, at.y)?.bathroom) {
-          cannot(`${other.name} cannot be got at just now`);
-          break;
-        }
-        const wanted = socialAppeal(this, c, other, action);
-        const unwelcome = wanted === null || wanted.score < MIN_SCORE;
-        const interrupted = c.task !== null && !c.task.commanded;
-        endTask(this, c, false);
-        if (startSocial(this, c, other, action, true, 'the Voice said so')) this.resent(c, unwelcome, interrupted);
-        else cannot(`${other.name} cannot be got at just now`);
+        if (c && other) this.orderTo(c, other, command.action);
         break;
       }
       case 'walk-to-tile': {
@@ -512,7 +507,10 @@ export class Sim {
       }
       case 'set-door': {
         const door = this.world.doors[command.door];
-        if (door) door.state = command.state;
+        if (!door) break;
+        door.state = command.state;
+        // Unlocked from outside: whoever locked themselves in has lost their lock.
+        if (command.state !== 'locked') door.lockedBy = null;
         break;
       }
       case 'set-object': {
@@ -535,38 +533,138 @@ export class Sim {
         const object = this.world.objects[command.object];
         if (!c || !object || (command.relation !== 'works' && !object.type.stock)) break;
         if (command.relation === 'has' && !command.item) break;
-        const name = the(object.type.name);
-        const yes = command.value;
-        let fact: Fact;
-        let claim: string;
-        if (command.relation === 'works') {
-          fact = { subject: subjectOfObject(object.index), relation: 'works', value: yes ? 'yes' : 'no' };
-          claim = `${name} ${yes ? 'works' : 'is broken'}`;
-        } else if (command.relation === 'holds') {
-          fact = { subject: subjectOfObject(object.index), relation: 'holds', value: yes ? 'food' : 'none' };
-          claim = `${name} ${yes ? 'is full' : 'is empty'}`;
-        } else {
-          fact = { subject: subjectOfObject(object.index), relation: `has:${command.item}`, value: yes ? 'yes' : 'no' };
-          claim = `there is ${yes ? '' : 'no '}${command.item} in ${name}`;
-        }
-        // They take the Voice at its word as far as they trust it (section 9.4), but not against their own eyes.
-        const held = stance(c, fact, this.tick);
-        const knowsBetter = held.kind === 'contrary' && held.belief !== null && confidenceNow(held.belief, this.tick) > c.voiceTrust;
-        const believes = !knowsBetter && takeIn(this, c, fact, { kind: 'voice' }, c.voiceTrust);
-        this.record('told', c, `The Voice told ${c.name} that ${claim}.${believes ? '' : ` ${c.name} knows better.`}`, { object: object.index });
+        tellFact(this, c, { what: 'fact', object: object.index, relation: command.relation, value: command.value, ...(command.item ? { item: command.item } : {}) });
         break;
       }
       case 'tell-deed': {
         const c = this.characters[command.character];
         const deed = deedOf(this, command.deed);
         const culprit = this.characters[command.culprit];
-        if (!c || !deed || !culprit) break;
-        // Nobody is told by a voice that they did what they know they did not, or talked out of what they saw.
-        const believes = culprit !== c && c.id !== deed.by && learnCulprit(this, c, deed, culprit.id, { kind: 'voice' }, Math.min(CERTAIN - 1, c.voiceTrust));
-        this.record('told', c, `The Voice told ${c.name} that ${culprit.name} ${deedText(this, deed)}.${believes ? '' : ` ${c.name} knows better.`}`, { person: culprit.id });
+        if (c && deed && culprit) tellDeed(this, c, deed, culprit);
+        break;
+      }
+      case 'say': {
+        const c = this.characters[command.character];
+        if (c) voiceSays(this, c, command.words);
+        break;
+      }
+      case 'praise':
+      case 'scold': {
+        const c = this.characters[command.character];
+        if (c) judge(this, c, command.type === 'praise');
+        break;
+      }
+      case 'answer':
+        answerAppeal(this, command.appeal, command.choice);
+        break;
+      case 'hide': {
+        const object = this.world.objects[command.object];
+        if (!object || !object.type.small) break;
+        // Whoever is at it is left standing with nothing in their hands.
+        if (command.hidden) for (const id of [...object.users]) endTask(this, this.characters[id]!, false);
+        setHidden(this, object, command.hidden);
         break;
       }
     }
+  }
+
+  /** Why an order cannot be carried out, or null: the thing is broken, taken, gone, or not to be reached. */
+  whyNotOrder(c: Character, object: WorldObject, actionId: string): string | null {
+    const offered = this.catalog.menu(object).find((item) => item.action.id === actionId);
+    if (!offered) return 'that cannot be done there just now';
+    if (offered.blocked !== null) return `${the(object.type.name)} is ${offered.blocked}`;
+    return whyNot(this, c, object, offered.action);
+  }
+
+  /** How an order sits with them: what they would do anyway, what goes against the grain, what they dread. */
+  likes(c: Character, object: WorldObject, action: ActionDef): 'fine' | 'hates' | 'dreads' {
+    if (fearOf(this, c, object, action) !== null) return 'dreads';
+    const wanted = appeal(this, c, object, action);
+    return wanted === null || wanted.score < MIN_SCORE ? 'hates' : 'fine';
+  }
+
+  likesTo(c: Character, other: Character, actionId: string): boolean {
+    const action = socialAction(actionId);
+    const wanted = action ? socialAppeal(this, c, other, action) : null;
+    return wanted !== null && wanted.score >= MIN_SCORE;
+  }
+
+  /**
+   * The Voice orders a character to do something at an object (section 9.3).
+   * Only what the menu offers can be ordered: no second stages, no mending
+   * what is whole. An order that cannot be carried out is refused, and
+   * nothing is dropped for it; otherwise they always obey.
+   */
+  order(c: Character, object: WorldObject, actionId: string): { ok: boolean; unwelcome: boolean } {
+    const failed = { ok: false, unwelcome: false };
+    const action = this.catalog.find(object.type.id, actionId);
+    // Second stages and the like are nobody's to order: not a refusal, just not a thing.
+    if (!action || action.hidden) return failed;
+    if (this.tooUpset(c)) return failed;
+    const cannot = (reason: string): void =>
+      this.record('refused', c, `${c.name} cannot ${lowerFirst(fill(action.label, object.type.name))}: ${reason}.`, { object: object.index });
+    const reason = this.whyNotOrder(c, object, actionId);
+    if (reason !== null) {
+      cannot(reason);
+      return failed;
+    }
+    // An order that goes against the grain builds up Stress (section 4.7).
+    const liking = this.likes(c, object, action);
+    const unwelcome = liking !== 'fine';
+    const interrupted = c.task !== null && !c.task.commanded;
+    // Being sent into what they dread costs double (section 4.6).
+    const dreaded = liking === 'dreads';
+    endTask(this, c, false);
+    if (!startTask(this, c, object, action, true, 'the Voice said so')) {
+      cannot('there is no way there');
+      return failed;
+    }
+    if (dreaded && c.task) c.task.dreaded = true;
+    this.resent(c, unwelcome, interrupted, dreaded);
+    // What the Voice made them do against their will they do not forget (section 9).
+    if (unwelcome) {
+      const text = `The Voice made ${c.name} ${lowerFirst(fill(action.label, object.type.name))}.`;
+      remember(c.recall, { tick: this.tick, what: 'ordered', actor: null, target: c.id, where: this.world.roomOf(object)?.id ?? null, weight: dreaded ? -22 : -8, source: 'own', by: 'voice', text, light: true }, c.id);
+    }
+    return { ok: true, unwelcome };
+  }
+
+  /** The Voice orders a character to do something to another: a hug, a row. */
+  orderTo(c: Character, other: Character, actionId: string): { ok: boolean; unwelcome: boolean } {
+    const failed = { ok: false, unwelcome: false };
+    const action = socialAction(actionId);
+    if (!action || c === other) return failed;
+    if (this.tooUpset(c)) return failed;
+    const cannot = (reason: string): void =>
+      this.record('refused', c, `${c.name} cannot ${lowerFirst(action.label.replace('{name}', other.name))}: ${reason}.`, { person: other.id });
+    const at = tileOf(other);
+    if (other.pose.asleep) {
+      cannot(`${other.name} is asleep`);
+      return failed;
+    }
+    if (other.activity === 'on-stairs' || this.world.roomAtTile(at.level, at.x, at.y)?.bathroom) {
+      cannot(`${other.name} cannot be got at just now`);
+      return failed;
+    }
+    const unwelcome = !this.likesTo(c, other, actionId);
+    const interrupted = c.task !== null && !c.task.commanded;
+    endTask(this, c, false);
+    if (!startSocial(this, c, other, action, true, 'the Voice said so')) {
+      cannot(`${other.name} cannot be got at just now`);
+      return failed;
+    }
+    this.resent(c, unwelcome, interrupted);
+    return { ok: true, unwelcome };
+  }
+
+  /** The Voice sends a character somewhere: to the nearest of these tiles. */
+  sendTo(c: Character, tiles: readonly TilePos[]): boolean {
+    if (tiles.length === 0 || this.tooUpset(c)) return false;
+    endTask(this, c, false);
+    c.wandering = false;
+    if (!startWalk(this.world, c, [...tiles], null, this.walkEmit)) return false;
+    c.linger = LINGER_TICKS;
+    return true;
   }
 
   /** Someone in a meltdown cannot be commanded (section 4.7). */

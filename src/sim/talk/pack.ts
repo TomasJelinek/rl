@@ -89,6 +89,7 @@ export const SLOTS: readonly string[] = [
   'did',
   'v',
   'O',
+  'is-O',
   'RS',
   'comp',
   'nick',

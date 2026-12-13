@@ -63,7 +63,7 @@ function feelsNeed(c: Character, need: Need): Clause {
 }
 
 /** What is weighing on someone most, as a clause: illness, pressure, sadness, or a need. */
-function trouble(c: Character): Clause | null {
+export function trouble(c: Character): Clause | null {
   if (c.sick) return feels(c, 'sickness', 70);
   if (c.stress >= 60) return feels(c, 'stress', c.stress);
   const low = worst(c);

@@ -55,6 +55,8 @@ interface LevelModel {
 export class HouseModel {
   readonly root = new THREE.Group();
   readonly levels = new Map<number, LevelModel>();
+  /** Each piece of furniture, by the index of its object. */
+  private readonly models = new Map<number, THREE.Object3D>();
   private readonly walls: WallPiece[] = [];
   private readonly doors: DoorPiece[] = [];
   private readonly stairs: { group: THREE.Group; stair: Stair }[] = [];
@@ -191,6 +193,12 @@ export class HouseModel {
     for (const item of this.wallMounted) item.group.visible = this.cut.get(item.key) === false;
   }
 
+  /** Shows or hides one piece of furniture: something the Voice has put out of sight. */
+  setShown(index: number, shown: boolean): void {
+    const model = this.models.get(index);
+    if (model && model.visible !== shown) model.visible = shown;
+  }
+
   /** Swings door leaves towards their open or closed position. */
   update(dtSeconds: number): void {
     for (const d of this.doors) {
@@ -303,6 +311,7 @@ export class HouseModel {
       model.position.set(obj.x + obj.w / 2, 0, obj.y + obj.h / 2);
       model.rotation.y = FACING_ANGLE[obj.facing];
       model.userData.objectIndex = obj.index;
+      this.models.set(obj.index, model);
       this.levels.get(obj.level)!.furniture.add(model);
       if (obj.type.wallMounted) {
         // It hangs on the wall behind it, and hides when that wall is cut down.

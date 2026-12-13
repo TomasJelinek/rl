@@ -7,7 +7,7 @@ import { GameView, type Pick } from './render/view.ts';
 import { DIRTY, SOCIAL_ACTIONS, WORTH_CLEANING } from './sim/agent/actions.ts';
 import { isFree } from './sim/agent/decide.ts';
 import { describe } from './sim/agent/life.ts';
-import { fill } from './sim/core/text.ts';
+import { fill, the } from './sim/core/text.ts';
 import { SPEEDS, Ticker } from './sim/core/ticker.ts';
 import { Sim } from './sim/sim.ts';
 import type { WorldObject } from './sim/world/types.ts';
@@ -17,6 +17,7 @@ import { Inspector } from './ui/inspector.ts';
 import { Menu, type MenuSection } from './ui/menu.ts';
 import { Overlays } from './ui/overlays.ts';
 import { Voices } from './ui/voice.ts';
+import { Appeals, VoiceBar } from './ui/voicebar.ts';
 import './ui/style.css';
 
 const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed: 1, language: EN });
@@ -36,6 +37,8 @@ const inspector = new Inspector(ui, sim, () => select(null), show);
 // In development only: a handle on the game from the browser's console.
 if (import.meta.env.DEV) Object.assign(window, { household: { sim, view, ticker } });
 const menu = new Menu(ui);
+const voiceBar = new VoiceBar(ui, sim, () => view.selected);
+const appeals = new Appeals(ui, sim, show);
 
 /** Picks a character to look at and give orders to, or nobody. */
 function select(id: number | null): void {
@@ -135,6 +138,12 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
         run: () => sim.enqueue({ type: 'set-object', object: object.index, items: { ...object.items, [item]: there ? 0 : 3 } }),
       });
     }
+    if (object.type.small) {
+      meddle.items.push({
+        label: object.hidden ? '🫴 Put it back' : '🫥 Hide it',
+        run: () => sim.enqueue({ type: 'hide', object: object.index, hidden: !object.hidden }),
+      });
+    }
     sections.push(meddle);
     // Telling the picked person something about it, true or not (section 9.4).
     if (c && (object.type.breakable || object.type.stock)) {
@@ -164,6 +173,8 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
   if (!tile) return;
   const room = sim.world.roomAtTile(tile.level, tile.x, tile.y);
   const walkable = sim.world.isWalkable(tile.level, tile.x, tile.y);
+  // A door beside this tile can be locked or unlocked behind everyone's back (section 9.8).
+  const doors = sim.world.doors.filter((d) => [d.a, d.b].some((t) => t.level === tile.level && t.x === tile.x && t.y === tile.y));
   menu.open(clientX, clientY, room ? room.name : 'Here', [
     {
       items: [
@@ -175,6 +186,13 @@ function openMenu(pick: Pick, clientX: number, clientY: number): void {
             }
           : { label: 'Click a person first to give orders', disabled: true },
       ],
+    },
+    {
+      heading: 'Meddle',
+      items: doors.map((door) => ({
+        label: door.state === 'locked' ? `🔓 Unlock ${the(door.name)}` : `🔒 Lock ${the(door.name)}`,
+        run: () => sim.enqueue({ type: 'set-door', door: door.index, state: door.state === 'locked' ? 'closed' : 'locked' }),
+      })),
     },
   ]);
 }
@@ -203,6 +221,12 @@ view.canvas.addEventListener('click', (event) => {
     return;
   }
   const pick = view.pick(event.clientX, event.clientY);
+  if (voiceBar.isOpen) {
+    // While the Voice is speaking, a click in the world puts what was clicked into the sentence (section 9.2).
+    const room = pick.tile ? sim.world.roomAtTile(pick.tile.level, pick.tile.x, pick.tile.y) : null;
+    voiceBar.insert({ character: pick.character, object: pick.object, room: room ? room.id : null });
+    return;
+  }
   if (pick.character !== null) select(pick.character);
 });
 view.canvas.addEventListener('contextmenu', (event) => {
@@ -237,6 +261,11 @@ const TAP_MS = 300;
 let peekKeyAt = 0;
 let peekWasOn = false;
 window.addEventListener('keydown', (event) => {
+  // The Voice bar has the keyboard while it is open.
+  if (voiceBar.isOpen) {
+    if (event.key === 'Escape') voiceBar.close();
+    return;
+  }
   if (event.repeat && !event.key.startsWith('Arrow')) return;
   // The number keys pick a person. By where the key is, so it works on any keyboard layout.
   const digit = /^Digit([1-9])$/.exec(event.code);
@@ -298,6 +327,11 @@ window.addEventListener('keydown', (event) => {
       peekKeyAt = performance.now();
       view.peek = true;
       break;
+    case 'Enter':
+      // Speak to the picked person (section 9.2). With nobody picked, the first one is.
+      if (view.selected === null) show(0);
+      voiceBar.open();
+      break;
     case 'Tab':
       // The next person, round and round.
       show(((view.selected ?? -1) + 1) % sim.characters.length);
@@ -313,7 +347,7 @@ window.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 window.addEventListener('keyup', (event) => {
-  if (event.key !== 'x' && event.key !== 'X') return;
+  if (voiceBar.isOpen || (event.key !== 'x' && event.key !== 'X')) return;
   // Let go after holding, or a second tap: back to the plain view. A first quick tap leaves it on.
   if (peekWasOn || performance.now() - peekKeyAt > TAP_MS) view.peek = false;
 });
@@ -357,8 +391,10 @@ function draw(dt: number): void {
   hud.update(dt);
   inspector.update(view.selected);
   chronicle.update();
+  voiceBar.update();
+  appeals.update();
 }
 requestAnimationFrame(frame);
 
 // For poking at the game from the browser console: `household.sim.run(2000); household.draw(0.1)`.
-Object.assign(window, { household: { sim, view, ticker, hud, chronicle, select, show, draw } });
+Object.assign(window, { household: { sim, view, ticker, hud, chronicle, voiceBar, select, show, draw: (dt = 0) => draw(dt) } });

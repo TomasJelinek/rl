@@ -178,6 +178,13 @@ export function sampleThoughts(sim: Sim): Sample[] {
       for (const kind of ['i-see', 'give-in']) short('Agree', kind);
       short('Disagree', 'not-believe');
 
+      // To the Voice: grumbling at an order, and asking it for help (sections 9.3 and 9.8).
+      short('Disagree', 'have-to');
+      add([{ act: 'Disagree', kind: 'have-to', tone: 'irritated', content: say }]);
+      add([{ act: 'Ask', kind: 'voice-who', tone: 'irritated', content: { ...deed, subject: thing('who') } }]);
+      add([{ act: 'Ask', kind: 'voice-where', tone: 'irritated', content: { subject: I, verb: 'find', object: find(['guitar', 'toys', 'game_console'][n % 3]!), mode: 'cannot' } }]);
+      add([{ act: 'Ask', kind: 'voice-torn', content: { subject: I, verb: 'tell', object: third }, reason: { ...deed, subject: you } }]);
+
       // Jokes, each built from something real (section 8.6), and what comes of them.
       const mishaps: Clause[] = [...deeds, { subject: you, verb: 'burn', object: thing('the:food'), time: 'past' }, { subject: you, verb: 'drop', object: thing('the:plate'), time: 'past' }, { subject: you, verb: 'collapse', time: 'past' }];
       const mishap = mishaps[n % mishaps.length]!;

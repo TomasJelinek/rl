@@ -1058,3 +1058,187 @@ button:disabled {
   margin-right: 5px;
   filter: brightness(1.5) saturate(0.8);
 }
+
+/* --- The Voice bar: guided typing (section 9.2). */
+.voicebar {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 24px));
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 4;
+}
+
+.voice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 26px;
+}
+
+.voice-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  min-width: 0;
+}
+
+.voice-option.marked {
+  border-color: var(--accent, #e9b44c);
+  background: var(--panel-dark);
+}
+
+.voice-end {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.voice-more {
+  color: var(--muted);
+  font-size: 12px;
+  align-self: center;
+  padding-left: 4px;
+}
+
+.voice-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 6px;
+  background: var(--panel-dark);
+  border: 2px solid var(--panel-edge);
+}
+
+.voice-to {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.voice-chips {
+  display: contents;
+}
+
+.voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--panel-edge);
+  background: var(--panel);
+  white-space: nowrap;
+}
+
+.voice-chip.thing {
+  border-style: dashed;
+}
+
+.chip-icon {
+  font-size: 12px;
+}
+
+.voice-input {
+  flex: 1 1 120px;
+  min-width: 80px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  font: inherit;
+  padding: 2px 0;
+}
+
+.voice-hint {
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 16px;
+}
+
+.voice-hint.ready {
+  color: inherit;
+}
+
+.voice-keys {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* --- Appeals: someone turning to the Voice (section 9.9). */
+.appeals {
+  position: absolute;
+  /* Under the row of people. */
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(460px, calc(100% - 24px));
+  z-index: 3;
+}
+
+.appeals:empty {
+  display: none;
+}
+
+.appeal {
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.appeal-who {
+  align-self: flex-start;
+  border-color: transparent;
+  background: transparent;
+  padding: 0;
+  font-weight: bold;
+}
+
+.appeal-text {
+  font-style: italic;
+}
+
+.appeal-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.appeal-answer {
+  min-width: 0;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.appeal-time {
+  height: 3px;
+}
+
+/* --- Praise and scold, beside what they have just finished (section 9.7). */
+.judge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.judge-what {
+  /* The words on a line of their own, the two buttons under them. */
+  flex: 1 1 100%;
+  color: var(--muted);
+}
+
+.inspector .judge-button {
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 12px;
+}

@@ -149,6 +149,8 @@ export interface ObjectTypeDef {
   capacity?: number;
   /** How many portions of food it holds when full (a fridge). */
   stock?: number;
+  /** Small enough to be put out of sight by the Voice: a guitar, the toys (section 9.8). */
+  small?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +227,8 @@ export interface WorldObject {
   stock: number;
   /** Particular things kept in it, by name and number: slices of a cake someone baked. */
   items: Record<string, number>;
+  /** Put out of sight by the Voice: nobody can use it, and whoever comes for it finds it gone (section 9.8). */
+  hidden: boolean;
 }
 
 export type EdgeKind = 'open' | 'wall' | 'fence' | 'door';

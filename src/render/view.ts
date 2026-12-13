@@ -322,8 +322,9 @@ export class GameView {
     for (const hit of hits) {
       let node: THREE.Object3D | null = hit.object;
       while (node && node.userData.objectIndex === undefined) node = node.parent;
-      if (node && node.visible) {
-        const object = this.world.objects[node.userData.objectIndex as number]!;
+      const object = node ? this.world.objects[node.userData.objectIndex as number] : undefined;
+      // A thing the Voice has put out of sight can still be clicked where it was, to put it back.
+      if (node && object && (node.visible || object.hidden)) {
         return { object, tile: object.useTiles[0] ?? null, character: null };
       }
     }
@@ -389,6 +390,7 @@ export class GameView {
     this.updatePeek(dtSeconds);
     this.updateCamera(dtSeconds);
     this.house.update(dtSeconds);
+    for (const object of sim.world.objects) if (object.type.small) this.house.setShown(object.index, !object.hidden);
 
     const ease = Math.min(1, dtSeconds * 9);
     const peeking = this.peekAmount > 0;

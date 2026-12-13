@@ -181,7 +181,7 @@ export class Overlays {
 
     for (const object of sim.world.objects) {
       const dirty = object.dirt >= DIRTY;
-      const at = object.broken || dirty ? this.view.objectAnchor(object) : null;
+      const at = object.broken || dirty || object.hidden ? this.view.objectAnchor(object) : null;
       let badge = this.badges.get(object.index);
       if (!at) {
         if (badge) badge.hidden = true;
@@ -193,7 +193,8 @@ export class Overlays {
         this.layer.append(badge);
       }
       badge.hidden = false;
-      setText(badge, `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
+      // Hidden by the Voice: only the player sees where it was.
+      setText(badge, object.hidden ? '🫥' : `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
       badge.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
     }
   }

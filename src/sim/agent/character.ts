@@ -3,6 +3,7 @@ import type { Recall } from '../mind/memory.ts';
 import type { Case } from '../mind/secrets.ts';
 import type { PathStep } from '../path/astar.ts';
 import type { Register } from '../talk/lexicon.ts';
+import type { Statement } from '../voice/grammar.ts';
 import type { TilePos } from '../world/types.ts';
 import type { PoseKind, Stage } from './actions.ts';
 import { NEEDS, personalRate, type Need, type Needs } from './needs.ts';
@@ -375,6 +376,12 @@ export interface Character {
   desires: Desire[];
   /** 0–100: how far they take the Voice at its word. It falls when the Voice is caught out (section 9.4). */
   voiceTrust: number;
+  /** How much more or less they do a thing for having been praised or scolded for it: -0.3 to +0.3, by "type.action" (section 9.7). */
+  habits: Record<string, number>;
+  /** What they have just finished: what praise or a scolding would be for. */
+  lastDone: { key: string; doing: string; tick: number; judged: boolean } | null;
+  /** What the Voice sent them to do to someone: pass something on, or make fun of them. */
+  errand: { id: number; to: number; statement: Statement | null; until: number } | null;
 
   // --- Truth, lies and humour (sections 8.5 and 8.6)
   /** What they are trying to get to the bottom of: who broke the vase. */
@@ -505,6 +512,9 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     wishes: (def.wishes ?? []).map((wish) => ({ ...wish })),
     desires: [],
     voiceTrust: START_VOICE_TRUST,
+    habits: {},
+    lastDone: null,
+    errand: null,
     cases: [],
     seenAt: {},
     inRoom: null,

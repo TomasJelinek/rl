@@ -37,6 +37,7 @@ import { closeTalk, homeworkExpected, hurry, mutter, owesHomework, talkOf, updat
 import { hearers, homeworkSubject, speak } from '../talk/speech.ts';
 import { bond, continueSocial, finishSocial, startSocial } from './social.ts';
 import { QUIET, startWalk, stopWalking } from './walk.ts';
+import { findGone, voiceDone } from '../voice/voice.ts';
 
 /** How long an object that could not be reached is left alone. */
 const AVOID_TICKS = 2 * TICKS_PER_GAME_HOUR;
@@ -630,7 +631,12 @@ function continueGoing(sim: Sim, c: Character, task: Task): void {
     return;
   }
 
-  // Arrived. First, what they find there (section 7).
+  // Arrived. First, what they find there (section 7): or do not find, if the Voice has put it out of sight.
+  if (object.hidden) {
+    endTask(sim, c, false);
+    findGone(sim, c, object);
+    return;
+  }
   see(sim, c, object);
   if (object.broken && !worksWhenBroken(action)) {
     letDown(sim, c, object);
@@ -810,7 +816,11 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     const talk = talkOf(sim, c);
     if (talk && talk.a === c.id) closeTalk(sim, talk);
     c.asking = null;
-    if (finished) finishSocial(sim, c, sim.characters[task.person]!, action);
+    if (finished) {
+      const other = sim.characters[task.person]!;
+      c.lastDone = { key: `social.${action.id}`, doing: action.doing.replace('{name}', other.name), tick: sim.tick, judged: false };
+      finishSocial(sim, c, other, action);
+    }
     return;
   }
   if (!finished) return;
@@ -823,6 +833,8 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
 
   const key = `${object.type.id}.${action.id}`;
   c.recent[key] = (c.recent[key] ?? 0) + 1;
+  // Something done: what praise would be for, and what the Voice may have promised something for.
+  voiceDone(sim, c, object, action);
 
   if (action === CLEAN) {
     object.dirt = 0;

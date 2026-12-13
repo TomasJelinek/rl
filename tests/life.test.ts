@@ -712,7 +712,11 @@ describe('found in review', () => {
       expect(c.task, `${type}.${action}`).toBeNull();
       expect(c.route.length, `${type}.${action}`).toBe(0);
     }
-    expect(sim.countOf('refused')).toBe(0);
+    // What is no order at all is passed over; what cannot be done just now is refused aloud.
+    expect(sim.events.filter((e) => e.kind === 'refused').map((e) => e.text)).toEqual([
+      'Viktor cannot repair the wardrobe: that cannot be done there just now.',
+      'Viktor cannot clean the wardrobe: that cannot be done there just now.',
+    ]);
     expect(c.needs.hunger).toBeLessThanOrEqual(before.hunger);
     expect(sim.world.objects.every((o) => o.users.length === 0)).toBe(true);
   });

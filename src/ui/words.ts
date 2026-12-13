@@ -12,6 +12,9 @@ import { deedOf, deedText, minds, secretsKnown, secretsOf, suspects, thinksDid, 
 import { nicknameOf, wit } from '../sim/talk/humour.ts';
 import { dateAtTick, formatClock } from '../sim/core/calendar.ts';
 import type { Sim } from '../sim/sim.ts';
+import { socialAction } from '../sim/agent/actions.ts';
+import { fill } from '../sim/core/text.ts';
+import { VOICE_IGNORED } from '../sim/voice/voice.ts';
 
 /**
  * Words and small pictures for how someone is. No page code here, so all of it
@@ -485,6 +488,41 @@ export function caseLines(sim: Sim, c: Character): string[] {
     const asked = k.asked.map((id) => sim.characters[id]?.name).filter((name): name is string => name !== undefined);
     const suspect = best ? `Suspects ${best.name}.` : 'No idea yet.';
     lines.push(`Who ${lowerFirst(deedText(sim, deed))}? ${suspect}${asked.length > 0 ? ` Has asked ${listed(asked)}.` : ''}`);
+  }
+  return lines;
+}
+
+/** A word for how far someone takes the Voice at its word (docs/design.md section 9.4). */
+export function voiceTrustWord(trust: number): string {
+  if (trust < VOICE_IGNORED) return 'no longer believes it';
+  if (trust < 55) return 'has doubts';
+  if (trust < 85) return 'takes it at its word';
+  return 'trusts it completely';
+}
+
+/** A habit's key as words: "sink.hands" is "washing hands". */
+function habitWords(sim: Sim, key: string): string {
+  const dot = key.indexOf('.');
+  const type = key.slice(0, dot);
+  const id = key.slice(dot + 1);
+  if (type === 'social') return socialAction(id)?.doing.replace('{name}', 'someone') ?? id;
+  const action = sim.catalog.find(type, id);
+  return action ? fill(action.doing, sim.objectTypes.find((t) => t.id === type)?.name ?? null) : key;
+}
+
+/** How this person stands with the Voice: Trust, what was promised, what praise and scolding have made of them (section 9). */
+export function voiceLines(sim: Sim, c: Character): string[] {
+  const lines = [`Trust in the Voice: ${Math.round(c.voiceTrust)}, ${voiceTrustWord(c.voiceTrust)}.`];
+  for (const promise of sim.promises) {
+    if (promise.to !== c.id) continue;
+    lines.push(promise.done === null ? `Was promised ${promise.reward} for ${promise.doing}.` : `Has done it (${promise.doing}): now waiting for the ${promise.reward}.`);
+  }
+  const errand = c.errand;
+  const to = errand ? sim.characters[errand.to] : undefined;
+  if (errand && to) lines.push(errand.statement ? `Sent to tell ${to.name} something.` : `Sent to make fun of ${to.name}.`);
+  const habits = Object.entries(c.habits).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  for (const [key, value] of habits) {
+    lines.push(`${value > 0 ? 'Praised for' : 'Scolded for'} ${habitWords(sim, key)}: does it ${Math.round(Math.abs(value) * 100)}% ${value > 0 ? 'more' : 'less'} readily.`);
   }
   return lines;
 }

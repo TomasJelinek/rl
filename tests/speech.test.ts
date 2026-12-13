@@ -6,7 +6,7 @@ import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../sr
 import { Rng } from '../src/sim/core/rng.ts';
 import { findBelief, subjectOfObject } from '../src/sim/mind/beliefs.ts';
 import { reason } from '../src/sim/mind/concepts.ts';
-import { VOICE_CAUGHT, lookInside, see, thinksBroken } from '../src/sim/mind/mind.ts';
+import { VOICE_CAUGHT, VOICE_RIGHT, lookInside, see, thinksBroken } from '../src/sim/mind/mind.ts';
 import { objectRef, person, thing, voiceRef, type Ref, type Thought } from '../src/sim/mind/thought.ts';
 import type { Sim } from '../src/sim/sim.ts';
 import { article, conjugate, contract, faults, plural, question, verbForms, withArticle } from '../src/sim/talk/grammar.ts';
@@ -706,8 +706,8 @@ describe('talk that goes by what each one knows and may do', () => {
     sim.enqueue({ type: 'do', character: TOM, object: fridge.index, action: 'cake' });
     runUntil(sim, () => (fridge.items['cake'] ?? 0) === 0, 2 * HOUR, 'the cake eaten');
     expect(findBelief(tom.beliefs, subjectOfObject(fridge.index), 'has:cake')).toMatchObject({ object: 'no', source: { kind: 'seen' } });
-    // The Voice told the truth: nothing to hold against it, and nothing to be let down by.
-    expect(tom.voiceTrust).toBe(START_VOICE_TRUST);
+    // The Voice told the truth, and he saw so for himself: a little more Trust, and nothing to be let down by.
+    expect(tom.voiceTrust).toBe(START_VOICE_TRUST + VOICE_RIGHT);
     expect(sim.countOf('found-out')).toBe(0);
     expect(sim.said.some((u) => /no cake/.test(u.text))).toBe(false);
   });

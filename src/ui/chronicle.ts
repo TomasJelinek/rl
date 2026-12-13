@@ -34,6 +34,8 @@ export const CHRONICLE_ICONS: Partial<Record<EventKind, string>> = {
   deal: '🤝',
   'deal-kept': '✅',
   'deal-broken': '💔',
+  'promise-kept': '🎁',
+  'promise-broken': '🥀',
   deed: '🤫',
   case: '🕵️',
   'told-off': '☝️',

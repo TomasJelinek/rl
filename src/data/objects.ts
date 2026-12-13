@@ -25,7 +25,7 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'sofa', name: 'Sofa', w: 3, h: 1, walk: 'block', use: 'front', capacity: 3 },
   { id: 'armchair', name: 'Armchair', w: 1, h: 1, walk: 'block', use: 'front' },
   { id: 'tv', name: 'TV', w: 2, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 4 },
-  { id: 'game_console', name: 'Game console', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 2 },
+  { id: 'game_console', name: 'Game console', w: 1, h: 1, walk: 'block', use: 'front', breakable: true, capacity: 2, small: true },
   { id: 'bookshelf', name: 'Bookshelf', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'stereo', name: 'Stereo', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },
   // Hana's grandmother's vase, on its own little stand. One knock and it is in pieces.
@@ -41,9 +41,9 @@ export const OBJECT_TYPES: readonly ObjectTypeDef[] = [
   { id: 'wardrobe', name: 'Wardrobe', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'dresser', name: 'Dresser', w: 2, h: 1, walk: 'block', use: 'front' },
   { id: 'computer_desk', name: 'Desk with computer', w: 2, h: 1, walk: 'block', use: 'front', breakable: true },
-  { id: 'guitar', name: 'Guitar', w: 1, h: 1, walk: 'block', use: 'front' },
+  { id: 'guitar', name: 'Guitar', w: 1, h: 1, walk: 'block', use: 'front', small: true },
   { id: 'shoe_rack', name: 'Shoe rack', w: 1, h: 1, walk: 'block', use: 'front' },
-  { id: 'toys', name: 'Toys', w: 1, h: 1, walk: 'free', use: 'on' },
+  { id: 'toys', name: 'Toys', w: 1, h: 1, walk: 'free', use: 'on', small: true },
   { id: 'poster', name: 'Poster', w: 1, h: 1, walk: 'free', use: 'on', wallMounted: true },
   // Cellar
   { id: 'washing_machine', name: 'Washing machine', w: 1, h: 1, walk: 'block', use: 'front', breakable: true },

@@ -82,6 +82,13 @@ export const EN_PATTERNS: readonly string[] = [
   'Ask | k:who !terse | {to,}who {did}?',
   'Ask | k:who !terse | {to,}do you know who {did}?',
   'Ask | k:who !neutral | {opener}. Who {did}?',
+  // To the Voice (section 9.9).
+  'Ask | k:voice-who | Voice, who {did}?',
+  'Ask | k:voice-who | Voice! Who {did}?',
+  'Ask | k:voice-where | Voice, where {is-O}?',
+  'Ask | k:voice-where | Voice! Where {is-O}?',
+  'Ask | k:voice-torn reason | Voice, should I tell {O}, or keep the secret?',
+  'Ask | k:voice-torn reason | Voice, should I tell {O} that {R}?',
 
   // --- Propose
   'Propose | k:together polite | Would you like to {vp} with me{,to}?',
@@ -278,6 +285,7 @@ export const EN_PATTERNS: readonly string[] = [
   'Disagree | k:dunno | {p:dunno}.',
   'Disagree | k:not-believe | {p:not-believe}.',
   'Disagree | k:not-believe hot | {p:not-believe}!',
+  'Disagree | k:have-to | {p:have-to}?',
 
   // --- Refuse
   'Refuse | reason !k:first | {p:refuse}. {R}.',

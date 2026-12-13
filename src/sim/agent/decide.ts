@@ -7,6 +7,8 @@ import type { World } from '../world/world.ts';
 import { FEAR_FACTOR, fearOf, foodSource, thinksBroken, thinksEmpty, thinksHas, wishFor } from '../mind/mind.ts';
 import { hasNews, owesHomework } from '../talk/conversation.ts';
 import { hasBusiness } from '../talk/intrigue.ts';
+import { believed, subjectOfObject } from '../mind/beliefs.ts';
+import { habitOf, promiseBonus } from '../voice/voice.ts';
 import { CHAT, CLEAN, COMFORT, DIRTY, HUG, PRANK, REPAIR, ROW, SOCIAL_ACTIONS, SORRY, type ActionCatalog, type ActionDef } from './actions.ts';
 import { bedHours, energyState, hasQuirk, tileOf, type Character, type Option } from './character.ts';
 import { companyFactor } from './company.ts';
@@ -217,7 +219,20 @@ export function suits(sim: Sim, c: Character, object: WorldObject, action: Actio
   return owners.length === 0 || owners.includes(c.name);
 }
 
+/** Whether a reward could move them to it (section 9.6): chores are what rewards are for; otherwise only what is for them at all. */
+export function forReward(sim: Sim, c: Character, object: WorldObject, action: ActionDef): boolean {
+  return action === CLEAN || action.cleans !== undefined || suits(sim, c, object, action);
+}
+
 export function appeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
+  const wanted = plainAppeal(sim, c, object, action);
+  // What they were praised for they do more readily; what they were scolded for, less (section 9.7).
+  const habit = habitOf(c, `${object.type.id}.${action.id}`);
+  if (wanted && habit !== 0) wanted.score *= 1 + habit;
+  return wanted;
+}
+
+function plainAppeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
   const { world, catalog, tick } = sim;
   if (action === REPAIR) {
     // What they hold to be broken they set out to mend, and find out there if someone got to it first.
@@ -369,8 +384,18 @@ export function weigh(sim: Sim, c: Character): Option[] {
     });
   };
 
+  // What the Voice promised something for pulls by that much more, whether or not they would have thought of it (section 9.6).
+  const offer = (object: WorldObject, action: ActionDef, wanted: { score: number; why: string } | null): { score: number; why: string } | null => {
+    const bonus = sim.promises.length === 0 ? 0 : promiseBonus(sim, c, object, action);
+    if (bonus <= 0) return wanted;
+    if (!wanted && !forReward(sim, c, object, action)) return null;
+    return { score: (wanted?.score ?? 0) + bonus, why: 'the Voice promised something for it' };
+  };
+
   for (const object of world.objects) {
     if ((c.avoid[object.index] ?? 0) > tick) continue;
+    // What they know to be gone they do not go looking for again.
+    if (object.hidden && believed(c.beliefs, subjectOfObject(object.index), 'there', tick) === 'no') continue;
     // A bathroom someone else has: it can be waited for, at a price (section 6.1).
     const room = world.roomOf(object);
     const taken = room !== null && bathroomTaken(room, c.id);
@@ -391,11 +416,11 @@ export function weigh(sim: Sim, c: Character): Option[] {
     // They go by what they believe, not by how things are (section 7). What they
     // hold to be broken can only be mended; what broke unseen they will find out.
     if (thinksBroken(c, object, tick)) {
-      const mend = appeal(sim, c, object, REPAIR);
+      const mend = offer(object, REPAIR, appeal(sim, c, object, REPAIR));
       if (mend) add(object, REPAIR, mend.score, mend.why, d, waitScore, waitMinutes);
       continue;
     }
-    const clean = appeal(sim, c, object, CLEAN);
+    const clean = offer(object, CLEAN, appeal(sim, c, object, CLEAN));
     if (clean) add(object, CLEAN, clean.score, clean.why, d, waitScore, waitMinutes);
 
     for (const action of catalog.own(object.type.id)) {
@@ -407,7 +432,7 @@ export function weigh(sim: Sim, c: Character): Option[] {
       }
       // Nobody goes for a cake they have not heard of.
       if (action.item && !thinksHas(c, object, action.item, tick)) continue;
-      const wanted = appeal(sim, c, object, action);
+      const wanted = offer(object, action, appeal(sim, c, object, action));
       if (wanted) add(object, action, wanted.score, wanted.why, d, waitScore, waitMinutes);
     }
   }
@@ -428,7 +453,7 @@ export function weigh(sim: Sim, c: Character): Option[] {
         person: other.id,
         action: action.id,
         label: action.label.replace('{name}', other.name),
-        score: wanted.score - walk + (rng.next() - 0.5) * NOISE,
+        score: wanted.score * (1 + habitOf(c, `social.${action.id}`)) - walk + (rng.next() - 0.5) * NOISE,
         why: wanted.why,
         minutes: walk / WALK_COST / TILES_PER_MINUTE + action.minutes,
       });

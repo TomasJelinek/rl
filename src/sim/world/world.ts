@@ -526,6 +526,7 @@ export class World {
         users: [],
         dirt: 0,
         broken: false,
+        hidden: false,
         stock: type!.stock ?? 0,
         items: {},
       };

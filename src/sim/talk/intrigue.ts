@@ -38,7 +38,9 @@ import type { Sim } from '../sim.ts';
 import type { WorldObject } from '../world/types.ts';
 import { I, affinity, done, more, short, toldLately, trustIn } from './moves.ts';
 import { VERB_ALIAS } from './realise.ts';
-import { hearers, homeworkSubject } from './speech.ts';
+import { clauseOf, hearers, homeworkSubject } from './speech.ts';
+import { jokeAbout } from './humour.ts';
+import { errandFact } from '../voice/voice.ts';
 import type { Move, MoveData } from './types.ts';
 
 /**
@@ -180,6 +182,40 @@ export function hasBusiness(sim: Sim, c: Character, other: Character): { bonus: 
 
 export function intrigueTopics(sim: Sim, me: Character, you: Character, add: Add, raised: readonly string[] = []): void {
   const tick = sim.tick;
+
+  // --- What the Voice sent them to say comes before anything of their own (section 9.3).
+  const errand = me.errand;
+  if (errand && errand.to === you.id && tick < errand.until) {
+    const statement = errand.statement;
+    const key = `errand:${errand.id}`;
+    const over = (): void => {
+      if (me.errand === errand) me.errand = null;
+    };
+    if (statement === null) {
+      // Sent to make fun of them: with whatever there is to make fun of, kind or not.
+      const joke = jokeAbout(sim, me, you, true);
+      if (joke) add(key, 95, [], () => ({ ...more(me, joke.thoughts, 'tease', { joke }), said: over }));
+      else {
+        over();
+        sim.record('refused', me, `${me.name} cannot think of anything funny to say about ${you.name}.`, { person: you.id });
+      }
+    } else if (statement.what === 'fact') {
+      const fact = errandFact(statement);
+      const clause = clauseOf(sim, fact);
+      if (clause) add(key, 95, [], () => ({ ...more(me, [{ act: 'Inform', content: clause }], 'news', { fact }), said: over }));
+    } else {
+      const deed = deedOf(sim, statement.deed);
+      const culprit = sim.characters[statement.culprit];
+      if (deed && culprit) {
+        // Said against what they know themselves, it is a lie, and may be seen through.
+        const known = thinksDid(me, deed, tick);
+        const lie = known !== null && known !== culprit.id;
+        if (culprit === you) add(key, 95, [], () => ({ ...more(me, [{ act: 'Accuse', tone: 'irritated', content: deedCharge(sim, deed, you.id) }], 'accuse', { deed: deed.id }), said: () => (over(), void deed.accused.push({ by: me.id, whom: you.id, tick: sim.tick })) }));
+        else add(key, 95, [], () => ({ ...more(me, [{ act: 'Inform', content: deedClause(sim, deed, culprit.id) }], 'who.blame', { deed: deed.id, who: culprit.id, ...(lie ? { lie: true } : {}) }), said: over }));
+      }
+    }
+  }
+
   // One accusation is enough for one conversation, and two questions: more is an interrogation.
   const accused = raised.some((key) => key.startsWith('accuse:'));
   const questions = raised.filter((key) => key.startsWith('who:')).length;

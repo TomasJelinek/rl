@@ -326,5 +326,6 @@ scold phrase: Be more careful next time; Do not let it happen again; Thank you f
 enough phrase: Enough; That is enough; Stop it; That will do/formal^2; Pack it in/rough
 gossip phrase: Did you hear; Have you heard; Guess what; You know what; Heard the latest^2
 gossip.hush phrase: Between you and me; Do not tell anyone; Keep this to yourself; This stays between us^2; It is a secret/childish
+have-to phrase: Do I have to; Must I/formal; Really; Now; Right now; Why me; Seriously/teen; Do I really have to
 self-mock phrase: Classic me; Typical me; Nobody is perfect; I am a walking disaster^2; Do not all clap at once^2; Silly me; What am I like/rough
 `;

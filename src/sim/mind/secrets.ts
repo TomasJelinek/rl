@@ -8,7 +8,7 @@ import { speak } from '../talk/speech.ts';
 import type { WorldObject } from '../world/types.ts';
 import { ACT_ON, SEEN, confidenceNow, findBelief, learn, type Belief, type BeliefSource } from './beliefs.ts';
 import { remember } from './memory.ts';
-import { addDesire, misled, sourceText, wronged } from './mind.ts';
+import { addDesire, misled, sourceText, voiceRight, wronged } from './mind.ts';
 import { objectRef, person, roomRef, thing, type Clause, type Thought } from './thought.ts';
 
 /**
@@ -56,6 +56,8 @@ export interface Case {
   denied: number[];
   /** Whose denial they saw through. */
   spotted: number[];
+  /** They have turned to the Voice over it once already (section 9.9). */
+  appealed?: boolean;
 }
 
 /** A deed is of no more interest to anyone after this long. */
@@ -442,6 +444,8 @@ export function verdict(sim: Sim, c: Character, k: Case): Character | null {
  * owned up. Being certain at last shows up whoever said otherwise.
  */
 export function learnCulprit(sim: Sim, c: Character, deed: Deed, who: number, source: BeliefSource, confidence: number): boolean {
+  // The Voice named the right one, and now they know it for themselves.
+  if (confidence >= CERTAIN && source.kind !== 'voice') voiceRight(c, culpritBelief(c, deed), String(who));
   const result = learn(c.beliefs, { subject: deedSubject(deed.id), relation: 'by', object: String(who), confidence, source, tick: sim.tick }, sim.tick);
   const believed = Number(result.belief.object) === who;
   if (!believed) return false;

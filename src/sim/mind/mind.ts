@@ -32,6 +32,8 @@ export const FEAR_FADES_AFTER = 4;
 /** Dirt at which a room counts as filthy to someone who dreads that. */
 const FILTHY = 75;
 const MAX_DESIRES = 3;
+/** What a tip from the Voice that turns out true gives back (section 9.4). */
+export const VOICE_RIGHT = 4;
 /** What being told something false costs the teller in Trust, lie or honest mistake. It comes back with time. */
 export const MISLED_TRUST = 5;
 /** A kindness of this weight is thanked for at the next meeting: being looked after while ill, not every pat on the back. */
@@ -88,6 +90,16 @@ export function sourceText(sim: Sim, source: BeliefSource): string {
   return '';
 }
 
+/** What the Voice said has turned out true: it is taken at its word a little more the next time (section 9.4). */
+export function voiceRight(c: Character, old: Belief | undefined, value: string): void {
+  if (old && old.source.kind === 'voice' && old.object === value) c.voiceTrust = Math.min(100, c.voiceTrust + VOICE_RIGHT);
+}
+
+/** Whether a belief that proved false was somebody's word: not their own eyes, a dream, or a guess of their own. */
+function wasTold(wrong: Belief | null): wrong is Belief {
+  return wrong !== null && (wrong.source.kind === 'told' || wrong.source.kind === 'voice');
+}
+
 /** The character sees the state of an object: whether it works. */
 export function see(sim: Sim, c: Character, object: WorldObject): void {
   const subject = subjectOfObject(object.index);
@@ -99,11 +111,12 @@ export function see(sim: Sim, c: Character, object: WorldObject): void {
     old.tick = sim.tick;
     return;
   }
+  voiceRight(c, old, value);
   const result = learn(c.beliefs, { subject, relation: 'works', object: value, confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
   // Broken, and not by itself: who did that?
   if (object.broken) noticeBroken(sim, c, object);
   const name = the(object.type.name);
-  const lied = result.disproved !== null && result.disproved.source.kind !== 'seen' && result.disproved.source.kind !== 'dream';
+  const lied = wasTold(result.disproved);
   if (lied) {
     const text = object.broken ? `${c.name} found ${name} broken.` : `${c.name} saw that ${name} works after all.`;
     misled(sim, c, result.disproved!, text, { subject: objectRef(object.type.id, object.index), verb: 'be', object: { kind: 'thing', id: 'broken' }, mode: object.broken ? 'is' : 'is-not' });
@@ -127,14 +140,16 @@ export function lookForItems(sim: Sim, c: Character, source: WorldObject): void 
   const subject = subjectOfObject(source.index);
   const here = objectRef(source.type.id, source.index);
   for (const [item, count] of Object.entries(source.items)) {
-    if (count > 0) learn(c.beliefs, { subject, relation: `has:${item}`, object: 'yes', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
+    if (count <= 0) continue;
+    voiceRight(c, findBelief(c.beliefs, subject, `has:${item}`), 'yes');
+    learn(c.beliefs, { subject, relation: `has:${item}`, object: 'yes', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
   }
   for (const belief of [...c.beliefs]) {
     if (belief.subject !== subject || !belief.relation.startsWith('has:') || belief.object !== 'yes') continue;
     const item = belief.relation.slice(4);
     if ((source.items[item] ?? 0) > 0) continue;
     const wrong = learn(c.beliefs, { subject, relation: belief.relation, object: 'no', confidence: 100, source: SEEN, tick: sim.tick }, sim.tick).disproved;
-    const lied = wrong !== null && wrong.source.kind !== 'seen' && wrong.source.kind !== 'dream';
+    const lied = wasTold(wrong);
     const name = the(source.type.name);
     const text = `${c.name} found no ${item} in ${name}.`;
     const missing: Clause = { subject: here, verb: 'hold', object: thing(item), mode: 'is-not' };
@@ -158,10 +173,11 @@ export function lookInside(sim: Sim, c: Character, source: WorldObject): void {
   const subject = subjectOfObject(source.index);
   const value = source.stock > 0 ? 'food' : 'none';
   const old = findBelief(c.beliefs, subject, 'holds');
+  voiceRight(c, old, value);
   const result = learn(c.beliefs, { subject, relation: 'holds', object: value, confidence: 100, source: SEEN, tick: sim.tick }, sim.tick);
   if (!result.news && old) return;
   const name = the(source.type.name);
-  const lied = result.disproved !== null && result.disproved.source.kind !== 'seen' && result.disproved.source.kind !== 'dream';
+  const lied = wasTold(result.disproved);
   if (value === 'none') {
     const text = `${c.name} found ${name} empty.`;
     // Whoever is standing by sees it too.
