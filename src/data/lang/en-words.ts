@@ -129,6 +129,7 @@ read verb: read
 listen-to verb: listen to
 work-on verb: work on; tinker with
 hide verb: hide
+chase verb: chase; run after
 take verb: take; grab; nick/rough; borrow
 give verb: give; hand; pass
 have verb: have
@@ -332,6 +333,13 @@ have-to phrase: Do I have to; Must I/formal; Really; Now; Right now; Why me; Ser
 let-in phrase: Let me in; Open the door; Open up; I am locked out; Is anybody in there; Somebody open the door
 mine phrase: No. Mine; Hands off; Get your own; Not a chance. Mine; No. Ask nicely next time
 here phrase: Here; Here you go; There you are; Here you are; Take it
+dinner phrase: Dinner is ready; Dinner; Come and eat; Food is on the table; Dinner time; To the table, everyone
+film phrase: Film night; The film is starting; Everyone to the sofa. Film night; Time for the film
+dream phrase: I had the strangest dream; I had a dream last night; You will not believe what I dreamt; I had such a weird dream/teen; I had a funny dream/childish
+bed phrase: Bed; Time for bed; Off to bed; Bedtime; It is late. Bed; Lights out
+not-yet phrase: Five more minutes; Not yet; In a minute; Just five more minutes; I am not tired; But it is early/childish; Seriously/teen
+stop-it phrase: Stop it, both of you; Enough; That is enough; Break it up; Stop that at once; Hey. Stop it
+fire phrase: Fire; Fire. Fire; Help. Fire; It is burning; Something is burning; Fire in the house
 punish phrase: No screens for two days; That is two days without screens; No television and no games for two days; Two days without screens. Think about it
 self-mock phrase: Classic me; Typical me; Nobody is perfect; I am a walking disaster^2; Do not all clap at once^2; Silly me; What am I like/rough
 `;

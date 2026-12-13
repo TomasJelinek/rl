@@ -11,6 +11,11 @@ import { remember } from './mind/memory.ts';
 import { deedOf, mended, type Deed } from './mind/secrets.ts';
 import { objectRef, person, type Clause, type Thought } from './mind/thought.ts';
 import { Rng } from './core/rng.ts';
+import { challengeMeltdown, isTrue, noteVoice, updateChallenges } from './family/challenges.ts';
+import { afterRow, noteTrouble, updateTrouble } from './family/director.ts';
+import { updateDreams, whisper } from './family/dreams.ts';
+import { updateGrowth } from './family/growth.ts';
+import { newFamily, updateWeek, type FamilyState, type LifeData } from './family/week.ts';
 import { fill, lowerFirst, the } from './core/text.ts';
 import { startWalk, stepWalk, type Emit, type WalkEventKind } from './agent/walk.ts';
 import { updateDeals } from './talk/conversation.ts';
@@ -58,7 +63,9 @@ export type Command =
   /** Putting a small thing out of sight, or back (section 9.8). */
   | { type: 'hide'; object: number; hidden: boolean }
   /** The Voice moves a thing behind their backs: into a pocket, a cupboard, out of one (section 10.2). */
-  | { type: 'move-item'; item: number; place: Place };
+  | { type: 'move-item'; item: number; place: Place }
+  /** The slider for how often the Director acts: 0 calm, 1 chaotic (section 12). */
+  | { type: 'set-director'; level: number };
 
 export type EventKind =
   | WalkEventKind
@@ -155,7 +162,45 @@ export type EventKind =
   | 'climbed-in'
   | 'slept-out'
   | 'sneaked-out'
-  | 'punished';
+  | 'punished'
+  // A full life (sections 10, 12 and 13).
+  | 'left'
+  | 'came-home'
+  | 'stayed-home'
+  | 'alarm'
+  | 'work'
+  | 'school'
+  | 'report'
+  | 'wages'
+  | 'bills'
+  | 'pocket-money'
+  | 'shopped'
+  | 'short'
+  | 'ritual'
+  | 'ritual-part'
+  | 'missed-ritual'
+  | 'no-dinner'
+  | 'bedtime'
+  | 'skill'
+  | 'great-day'
+  | 'coping'
+  | 'dream'
+  | 'dream-told'
+  | 'mumbled'
+  | 'sleep-talk'
+  | 'whispered'
+  | 'director'
+  | 'power'
+  | 'storm'
+  | 'scuffle'
+  | 'separated'
+  | 'fire'
+  | 'doused'
+  | 'burnt-out'
+  | 'brigade-called'
+  | 'brigade'
+  | 'fire-out'
+  | 'challenge';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -215,6 +260,24 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'slept-out',
   'sneaked-out',
   'punished',
+  // A full life (step 9).
+  'work',
+  'school',
+  'report',
+  'short',
+  'ritual',
+  'missed-ritual',
+  'skill',
+  'great-day',
+  'coping',
+  'dream-told',
+  'sleep-talk',
+  'director',
+  'scuffle',
+  'fire',
+  'brigade',
+  'fire-out',
+  'challenge',
 ]);
 
 /**
@@ -278,6 +341,8 @@ export interface SimOptions {
   autonomy?: boolean;
   /** The language they speak. Without one they think and act the same, in silence. */
   language?: LanguagePack;
+  /** The week: jobs, school, money, rituals and the Director (section 10). Without it nobody leaves the lot. */
+  life?: LifeData;
   /** What the household owns and carries (section 10.2). */
   belongings?: readonly ItemDef[];
 }
@@ -337,6 +402,10 @@ export class Sim {
   liesToVoice = 0;
   /** Everything that is owned and carried (section 10.2). An item's id is its place in this list. */
   readonly items: Item[] = [];
+  /** The week's data, or null for a house where nobody goes anywhere. */
+  readonly life: LifeData | null;
+  /** What the household as a whole is in the middle of: money, rituals, trouble (section 10). */
+  family: FamilyState;
   /** Reports from the walking code. */
   readonly walkEmit: Emit = (kind, c, detail) => this.recordWalk(kind, c, detail);
 
@@ -352,6 +421,8 @@ export class Sim {
     this.concepts = new Concepts(this.world, this.catalog, options.objectTypes);
     this.fragile = this.world.objects.filter((o) => o.type.fragile).map((o) => o.index);
     this.autonomy = options.autonomy ?? true;
+    this.life = options.life ?? null;
+    this.family = newFamily(this.life);
     const claims = new Map<number, number>();
     const spawned = new Set<number>();
     options.people.forEach((def, i) => {
@@ -384,7 +455,7 @@ export class Sim {
 
   /** True when every character is asleep: the night can run fast (section 2). */
   get everyoneAsleep(): boolean {
-    return this.characters.every((c) => c.pose.asleep);
+    return this.characters.every((c) => c.pose.asleep || c.away !== null);
   }
 
   /** Queues a command. It takes effect at the start of the next tick. */
@@ -395,14 +466,24 @@ export class Sim {
   /** Advances the world by one tick. */
   step(): void {
     for (const command of this.queue.splice(0)) this.apply(command);
-    if (this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
+    // With the week's data somebody has to go shopping; without it the fridge fills itself.
+    if (!this.life && this.tick > 0 && this.tick % TICKS_PER_DAY === 0) this.deliver();
     if (this.tick % TICKS_PER_GAME_HOUR === 0) this.hourly();
     if (this.cues.length > 0) playCues(this);
     if (this.tick % TICKS_PER_GAME_MINUTE === 0) {
       updateVoice(this);
       updateThings(this);
+      if (this.life) {
+        updateWeek(this);
+        updateGrowth(this);
+        updateDreams(this);
+        updateTrouble(this);
+        updateChallenges(this);
+      }
     }
     for (const c of this.characters) {
+      // Off the lot, nothing happens to them here.
+      if (c.away) continue;
       updateLife(this, c);
       stepWalk(this.world, c, this.walkEmit);
     }
@@ -416,7 +497,8 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 8,
+      version: 9,
+      family: structuredClone(this.family),
       tick: this.tick,
       rng: this.rng.state,
       wordRng: this.wordRng.state,
@@ -446,6 +528,83 @@ export class Sim {
     };
   }
 
+  /** The whole game as text: everything that changes, and nothing that the map and the data files already say. */
+  save(): string {
+    return JSON.stringify({ state: this.snapshot(), events: this.events, chronicle: this.chronicle, eventCount: this.eventCount, eventCounts: this.eventCounts });
+  }
+
+  /**
+   * Puts a saved game back. The simulation must have been made with the same
+   * map, people and data as the one that was saved: a save holds what has
+   * changed, by id, not the house itself.
+   */
+  load(text: string): void {
+    const data = JSON.parse(text) as { state: Record<string, unknown>; events: SimEvent[]; chronicle: SimEvent[]; eventCount: number; eventCounts: Partial<Record<EventKind, number>> };
+    const s = data.state as {
+      version: number;
+      tick: number;
+      rng: number;
+      wordRng: number;
+      doors: DoorState[];
+      doorLocks: (number | null)[];
+      rooms: { user: number | null; queue: number[] }[];
+      objects: { users: number[]; dirt: number; broken: boolean; stock: number; items: Record<string, number>; hidden: boolean }[];
+      characters: Character[];
+      family: FamilyState;
+      [key: string]: unknown;
+    };
+    if (s.version !== 9) throw new Error(`This save is from another version of the game (${s.version}).`);
+    if (s.characters.length !== this.characters.length || s.objects.length !== this.world.objects.length || s.doors.length !== this.world.doors.length) throw new Error('This save is of another household.');
+    this.tick = s.tick;
+    this.rng.state = s.rng;
+    this.wordRng.state = s.wordRng;
+    this.world.doors.forEach((door, i) => {
+      door.state = s.doors[i]!;
+      door.lockedBy = s.doorLocks[i]!;
+    });
+    this.world.rooms.forEach((room, i) => {
+      room.user = s.rooms[i]!.user;
+      room.queue = [...s.rooms[i]!.queue];
+    });
+    this.world.objects.forEach((object, i) => {
+      const saved = s.objects[i]!;
+      object.users = [...saved.users];
+      object.dirt = saved.dirt;
+      object.broken = saved.broken;
+      object.stock = saved.stock;
+      object.items = { ...saved.items };
+      object.hidden = saved.hidden;
+    });
+    const put = <T>(list: T[], saved: unknown): void => {
+      list.splice(0, list.length, ...(saved as T[]));
+    };
+    put(this.characters, s.characters);
+    put(this.talks, s.talks);
+    put(this.deals, s.deals);
+    put(this.said, s.said);
+    put(this.deeds, s.deeds);
+    put(this.nicknames, s.nicknames);
+    put(this.cues, s.cues);
+    put(this.promises, s.promises);
+    put(this.appeals, s.appeals);
+    put(this.items, s.items);
+    put(this.events, data.events);
+    put(this.chronicle, data.chronicle);
+    this.family = s.family;
+    this.talkCount = s.talkCount as number;
+    this.dealCount = s.dealCount as number;
+    this.saidCount = s.saidCount as number;
+    this.deedCount = s.deedCount as number;
+    this.promiseCount = s.promiseCount as number;
+    this.appealCount = s.appealCount as number;
+    this.errandCount = s.errandCount as number;
+    this.liesToVoice = s.liesToVoice as number;
+    this.eventCount = data.eventCount;
+    for (const key of Object.keys(this.eventCounts)) delete this.eventCounts[key as EventKind];
+    Object.assign(this.eventCounts, data.eventCounts);
+    this.queue.length = 0;
+  }
+
   /** Adds an event to the log. */
   record(kind: EventKind, c: Character, text: string, detail: { door?: number; object?: number; person?: number; thought?: Thought }): void {
     const event: SimEvent = { tick: this.tick, kind, character: c.id, text };
@@ -461,6 +620,11 @@ export class Sim {
     if (this.events.length > MAX_EVENTS) this.events.shift();
     this.eventCount++;
     this.eventCounts[kind] = (this.eventCounts[kind] ?? 0) + 1;
+    if (this.life) {
+      noteTrouble(this, kind);
+      if (kind === 'row' && detail.person !== undefined) afterRow(this, c, this.characters[detail.person]!);
+      if (kind === 'meltdown') challengeMeltdown(this);
+    }
   }
 
   /** The event as a thought: who did what to whom or to what. */
@@ -503,7 +667,7 @@ export class Sim {
       }
     }
     // Home from school at three, with homework. (School itself comes in step 9.)
-    if (sinceMorning === 9 * TICKS_PER_GAME_HOUR && !this.date.isWeekend) {
+    if (!this.life && sinceMorning === 9 * TICKS_PER_GAME_HOUR && !this.date.isWeekend) {
       for (const c of this.characters) if (c.stage === 'teen') c.homework = 'due';
     }
     // Eight in the evening: a parent may look in the schoolbag.
@@ -515,7 +679,54 @@ export class Sim {
     return this.eventCounts[kind] ?? 0;
   }
 
+  /** What the Voice did goes on record, for the challenges (section 12). */
+  private log(command: Command): void {
+    switch (command.type) {
+      case 'do':
+      case 'do-to':
+        noteVoice(this, 'command', command.character, command.action);
+        break;
+      case 'walk-to-tile':
+      case 'walk-to-object':
+        noteVoice(this, 'command', command.character);
+        break;
+      case 'tell':
+        noteVoice(this, isTrue(this, { what: 'fact', object: command.object, relation: command.relation, value: command.value, ...(command.item ? { item: command.item } : {}) }) ? 'truth' : 'lie', command.character);
+        break;
+      case 'tell-deed':
+        noteVoice(this, isTrue(this, { what: 'deed', deed: command.deed, culprit: command.culprit }) ? 'truth' : 'lie', command.character);
+        break;
+      case 'praise':
+      case 'scold':
+        noteVoice(this, 'judge', command.character, command.type);
+        break;
+      case 'set-door':
+      case 'set-object':
+      case 'hide':
+      case 'move-item':
+        noteVoice(this, 'tamper', null);
+        break;
+      default:
+        break;
+    }
+  }
+
   private apply(command: Command): void {
+    if (this.life) {
+      // Nobody can be spoken to who is not at home.
+      const who = 'character' in command ? this.characters[command.character] : undefined;
+      if (who?.away) {
+        this.record('refused', who, `${who.name} is not at home.`, {});
+        return;
+      }
+      // Nor can anything be done to them.
+      const target = command.type === 'do-to' ? this.characters[command.target] : undefined;
+      if (who && target?.away) {
+        this.record('refused', who, `${target.name} is not at home.`, { person: target.id });
+        return;
+      }
+      this.log(command);
+    }
     switch (command.type) {
       case 'do': {
         const c = this.characters[command.character];
@@ -574,21 +785,36 @@ export class Sim {
         const object = this.world.objects[command.object];
         if (!c || !object || (command.relation !== 'works' && !object.type.stock)) break;
         if (command.relation === 'has' && !command.item) break;
-        tellFact(this, c, { what: 'fact', object: object.index, relation: command.relation, value: command.value, ...(command.item ? { item: command.item } : {}) });
+        const statement = { what: 'fact' as const, object: object.index, relation: command.relation, value: command.value, ...(command.item ? { item: command.item } : {}) };
+        // Said to a sleeper, it goes into the dream (section 7.1).
+        if (this.life && c.pose.asleep) whisper(this, c, statement);
+        else tellFact(this, c, statement);
         break;
       }
       case 'tell-deed': {
         const c = this.characters[command.character];
         const deed = deedOf(this, command.deed);
         const culprit = this.characters[command.culprit];
-        if (c && deed && culprit) tellDeed(this, c, deed, culprit);
+        if (!c || !deed || !culprit) break;
+        if (this.life && c.pose.asleep) whisper(this, c, { what: 'deed', deed: deed.id, culprit: culprit.id });
+        else tellDeed(this, c, deed, culprit);
         break;
       }
       case 'say': {
         const c = this.characters[command.character];
-        if (c) voiceSays(this, c, command.words);
+        const meaning = c ? voiceSays(this, c, command.words) : null;
+        if (!this.life || !c || !meaning) break;
+        if (meaning.kind === 'tell') noteVoice(this, isTrue(this, meaning.statement) ? 'truth' : 'lie', c.id);
+        else if (meaning.kind === 'tell-place') {
+          const place = this.items[meaning.item]?.place;
+          const so = place !== undefined && (meaning.object !== undefined ? place.at === 'object' && place.index === meaning.object : place.at === 'pocket' && place.who === meaning.person);
+          noteVoice(this, so ? 'truth' : 'lie', c.id);
+        } else if (meaning.kind !== 'ask' && meaning.kind !== 'promise') noteVoice(this, 'command', c.id, meaning.kind === 'do' ? meaning.action : undefined);
         break;
       }
+      case 'set-director':
+        this.family.director = Math.max(0, Math.min(1, command.level));
+        break;
       case 'praise':
       case 'scold': {
         const c = this.characters[command.character];
@@ -693,6 +919,10 @@ export class Sim {
     const cannot = (reason: string): void =>
       this.record('refused', c, `${c.name} cannot ${lowerFirst(action.label.replace('{name}', other.name))}: ${reason}.`, { person: other.id });
     const at = tileOf(other);
+    if (other.away) {
+      cannot(`${other.name} is not at home`);
+      return failed;
+    }
     if (other.pose.asleep) {
       cannot(`${other.name} is asleep`);
       return failed;

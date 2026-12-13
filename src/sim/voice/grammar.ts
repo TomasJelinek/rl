@@ -250,7 +250,8 @@ function statements(sim: Sim): { slots: Slot[]; mean: (tokens: readonly VoiceTok
 /** Every sentence that can be said to this listener just now. */
 function formsFor(sim: Sim, listener: Character): Form[] {
   const forms: Form[] = [];
-  const others = (c: Character): boolean => c.id !== listener.id;
+  // Nobody is sent to somebody who is out.
+  const others = (c: Character): boolean => c.id !== listener.id && !c.away;
   const there = (o: WorldObject): boolean => !o.hidden;
   const command = (slots: Slot[], mean: Form['mean']): void => void forms.push({ kind: 'command', slots, mean });
 

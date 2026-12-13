@@ -1251,3 +1251,418 @@ button:disabled {
   border-color: transparent;
   opacity: 0.9;
 }
+
+/* --- The full week (step 9): money, the house's own troubles, marks. */
+.topbar .money {
+  color: var(--text);
+  font-weight: bold;
+}
+
+.house-badges {
+  display: flex;
+  gap: 6px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.house-badge {
+  cursor: help;
+}
+
+.person.away {
+  opacity: 0.55;
+}
+
+.person.away .person-face {
+  filter: grayscale(1);
+}
+
+.person-mark {
+  color: #e8707f;
+  font-weight: normal;
+}
+
+.inspector .mark-button {
+  min-width: 0;
+  padding: 1px 6px;
+  color: var(--muted);
+}
+
+.inspector .mark-button.on {
+  color: var(--accent-text);
+}
+
+.badge.fire {
+  font-size: 22px;
+  filter: drop-shadow(0 0 6px #ff7a1a);
+}
+
+/* --- Alerts: a card for each big thing, bottom left. */
+.toasts {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 4;
+  pointer-events: none !important;
+}
+
+.toast {
+  --who: var(--panel-edge);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.3;
+  border-left: 5px solid var(--who);
+  pointer-events: auto;
+}
+
+.toast.big {
+  border-color: var(--accent);
+  border-left-color: var(--who);
+}
+
+.toast-icon {
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.toast-text {
+  flex: 1;
+}
+
+.toast.offer {
+  align-items: center;
+  border-color: var(--accent);
+}
+
+.toast .close {
+  min-width: 0;
+  padding: 1px 6px;
+}
+
+/* --- The first minutes: one hint at a time, above the status line. */
+.hint-card {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 660px));
+  min-width: 320px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border-color: var(--accent);
+  line-height: 1.35;
+  z-index: 3;
+}
+
+.hint-card b {
+  color: var(--accent);
+}
+
+.hint-step {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  padding-top: 1px;
+}
+
+.hint-words {
+  flex: 1;
+}
+
+.hint-card .close {
+  min-width: 0;
+  padding: 1px 6px;
+}
+
+/* --- Panels that open from the top bar: goals, the album, settings. */
+.drawer {
+  position: absolute;
+  left: 196px;
+  top: 140px;
+  width: 380px;
+  max-width: calc(100% - 208px);
+  max-height: calc(100% - 230px);
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  z-index: 3;
+}
+
+.drawer .close,
+.editor .close {
+  min-width: 0;
+  padding: 1px 7px;
+}
+
+.drawer-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.drawer-intro,
+.drawer-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.drawer-note:empty {
+  display: none;
+}
+
+.drawer-label {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.drawer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.goal {
+  padding: 6px 8px;
+  background: var(--panel-dark);
+  border-left: 4px solid var(--panel-edge);
+  line-height: 1.35;
+}
+
+.goal.met {
+  border-left-color: #7fb069;
+}
+
+.goal-title {
+  font-weight: bold;
+}
+
+.goal-text,
+.goal-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal-when {
+  color: #a9d08e;
+}
+
+.photo {
+  margin: 0;
+  background: #f4ecd8;
+  padding: 6px 6px 4px;
+  box-shadow: 0 2px 0 var(--panel-dark);
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+
+.photo.large {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: min(840px, 90vw);
+  transform: translate(-50%, -50%);
+  z-index: 9;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+}
+
+.photo.large img {
+  cursor: zoom-out;
+}
+
+.photo figcaption {
+  color: #3a2d24;
+  font-size: 12px;
+  line-height: 1.3;
+  padding-top: 4px;
+  cursor: pointer;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.setting input,
+.setting-slider input,
+.editor input[type='range'] {
+  accent-color: var(--accent);
+}
+
+.setting-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.slider-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* --- The family editor: over everything, with the game standing still behind it. */
+.editor-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 14, 10, 0.6);
+  display: grid;
+  place-items: center;
+  z-index: 8;
+}
+
+.editor {
+  width: min(760px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.editor .tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.editor .tab {
+  --who: var(--panel-edge);
+  flex: 1;
+  border-bottom: 4px solid var(--who);
+}
+
+.editor-form {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.editor-part {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 3px 18px;
+}
+
+.editor-slider {
+  display: grid;
+  grid-template-columns: 96px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.editor-key {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-value {
+  text-align: right;
+  color: var(--muted);
+}
+
+.editor-colour {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.editor-colour input {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--panel-edge);
+  background: none;
+}
+
+.editor input[type='text'],
+.editor select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-dark);
+  border: 2px solid var(--panel-edge);
+  padding: 3px 8px;
+}
+
+.editor-name {
+  width: 150px;
+  font-weight: bold;
+}
+
+.editor-about {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 2px solid var(--panel-edge);
+}
+
+.editor-problem {
+  color: #f0a08a;
+  font-size: 12px;
+}
+
+/* The top bar on a narrow page: icons for words, and the head count goes. */
+.topbar .tools button {
+  white-space: nowrap;
+}
+
+@media (max-width: 1320px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .topbar .tool-label {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .topbar .population {
+    display: none;
+  }
+}

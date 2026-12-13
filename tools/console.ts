@@ -9,6 +9,7 @@
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { NOVAK_LIFE } from '../src/data/life.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
@@ -26,7 +27,7 @@ const seed = arg('seed', 1);
 const showWalking = process.argv.includes('--walk');
 const WALKING = new Set(['set-out', 'arrived', 'door-opened', 'door-closed']);
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS, life: process.argv.includes('--plain') ? undefined : NOVAK_LIFE });
 
 let printed = 0;
 let lastDay = 0;

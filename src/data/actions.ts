@@ -30,6 +30,19 @@ export const ADVERTS: Readonly<Record<string, readonly ActionDef[]>> = {
       dirt: 18,
       then: { type: 'chair', action: 'eat-meal' },
     },
+    {
+      // The family's dinner (section 10): cooked by one, eaten by all when it is called.
+      id: 'cook-dinner',
+      takes: { from: 'fridge', amount: 4 },
+      hobby: 'cooking', mishap: 'burn',
+      label: 'Cook dinner for everyone',
+      doing: 'cooking for everyone',
+      icon: '🍲',
+      minutes: 35,
+      effects: { hunger: -2, fun: 2 },
+      dirt: 25,
+      autonomous: false,
+    },
   ],
   oven: [
     {

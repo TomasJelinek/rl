@@ -5,6 +5,7 @@ import { SPEEDS, type Speed, type Ticker } from '../sim/core/ticker.ts';
 import type { EventKind, Sim } from '../sim/sim.ts';
 import { CHRONICLE_ICONS } from './chronicle.ts';
 import { button, css, el, setText } from './dom.ts';
+import { houseBadges, listOrder, moneyLine, type Mark } from './life.ts';
 import { faceOf, stressWord } from './words.ts';
 
 const SPEED_LABELS: Record<Speed, string> = { 0: 'Pause', 1: '1x', 5: '5x', 30: '30x' };
@@ -22,10 +23,13 @@ export interface HudActions {
   pick(id: number): void;
   toggleChronicle(): void;
   chronicleOpen(): boolean;
+  /** Hearts and thumbs-down, by character: favourites come first in the strip. */
+  marks(): Readonly<Record<number, Mark>>;
 }
 
 interface Chip {
   box: HTMLButtonElement;
+  mark: HTMLElement;
   face: HTMLElement;
   doing: HTMLElement;
   stress: HTMLElement;
@@ -45,6 +49,11 @@ export class Hud {
   private readonly date = el('div', 'date');
   private readonly population = el('b', '');
   private readonly night = el('div', 'night', '💤 Fast night');
+  private readonly money = el('div', 'stat money');
+  private readonly badges = el('div', 'house-badges');
+  /** Room in the top bar for buttons that open other panels. */
+  private readonly tools = el('div', 'buttons tools');
+  private badgeKey = '';
   private readonly speedButtons = new Map<Speed, HTMLButtonElement>();
   private readonly levelButtons = new Map<number, { box: HTMLButtonElement; dots: HTMLElement }>();
   private readonly chips: Chip[] = [];
@@ -85,10 +94,12 @@ export class Hud {
       speeds.append(b);
     }
     this.night.hidden = true;
-    const stat = el('div', 'stat', 'Population ');
+    const stat = el('div', 'stat population', 'Population ');
     stat.append(this.population);
     this.chronicleButton = button('📜 Chronicle', 'The story so far (C)', () => actions.toggleChronicle());
-    top.append(this.date, speeds, this.night, el('div', 'spacer'), this.chronicleButton, stat);
+    this.money.title = 'Everything the family has: the bank, and every pocket and jar';
+    this.addTools(this.chronicleButton);
+    top.append(this.date, speeds, this.night, this.badges, el('div', 'spacer'), this.tools, this.money, stat);
 
     // --- The people strip: everyone at a glance, each in their own colour (section 4.11).
     const people = el('div', 'people');
@@ -99,13 +110,16 @@ export class Hud {
       const face = el('span', 'person-face');
       const text = el('span', 'person-text');
       const doing = el('span', 'person-doing');
-      text.append(el('span', 'person-name', c.name), doing);
+      const name = el('span', 'person-name', c.name);
+      const mark = el('span', 'person-mark');
+      name.append(mark);
+      text.append(name, doing);
       const meter = el('span', 'person-stress');
       const stress = el('span', 'fill');
       meter.append(stress);
       box.append(face, text, meter);
       box.addEventListener('click', () => actions.pick(c.id));
-      this.chips.push({ box, face, doing, stress });
+      this.chips.push({ box, mark, face, doing, stress });
       people.append(box);
     });
 
@@ -144,7 +158,7 @@ export class Hud {
     this.followButton = button('Follow', 'Keep the picked person and their floor in view (F)', () => {
       view.follow = !view.follow;
     });
-    this.nightButton = button('Fast night', 'Run the night fast while everyone is asleep (N)', () => {
+    this.nightButton = button('Fast night', 'Run the hours fast while everyone is asleep or out (N)', () => {
       this.fastNight = !this.fastNight;
     });
     this.pathButton = button('Route', 'Show the route being walked (O)', () => {
@@ -180,12 +194,36 @@ export class Hud {
     this.tooltip.style.top = `${clientY}px`;
   }
 
+  /** Buttons for the right of the top bar: "📜 Chronicle" is its icon alone where the page is narrow. */
+  addTools(...buttons: HTMLButtonElement[]): void {
+    for (const b of buttons) {
+      const [icon = '', ...words] = (b.textContent ?? '').split(' ');
+      b.replaceChildren(el('span', 'tool-icon', icon), el('span', 'tool-label', words.length > 0 ? ` ${words.join(' ')}` : ''));
+      this.tools.append(b);
+    }
+  }
+
   /** Called every frame; touches the page only when something changed. */
   update(dtSeconds: number): void {
     const sim = this.sim;
     const view = this.view;
     setText(this.date, formatDate(sim.date));
     setText(this.population, String(sim.characters.length));
+    this.money.hidden = sim.life === null;
+    setText(this.money, moneyLine(sim));
+    const badges = houseBadges(sim);
+    const badgeKey = badges.map((b) => b.icon + b.title).join('|');
+    if (badgeKey !== this.badgeKey) {
+      this.badgeKey = badgeKey;
+      this.badges.replaceChildren(
+        ...badges.map((b) => {
+          const node = el('span', 'house-badge', b.icon);
+          node.title = b.title;
+          return node;
+        }),
+      );
+    }
+    setText(this.night, sim.characters.some((c) => !c.away) ? '💤 Fast night' : '⏩ Nobody home');
     for (const [speed, b] of this.speedButtons) b.classList.toggle('on', this.ticker.speed === speed);
     for (const [level, b] of this.levelButtons) b.box.classList.toggle('on', view.level === level);
     this.nightButton.classList.toggle('on', this.fastNight);
@@ -236,8 +274,14 @@ export class Hud {
     this.stripAge += dtSeconds;
     if (this.stripAge < STRIP_SECONDS) return;
     this.stripAge = 0;
+    const marks = this.actions.marks();
+    const order = listOrder(sim.characters.length, marks);
     sim.characters.forEach((c, i) => {
       const chip = this.chips[i]!;
+      const place = String(order.indexOf(c.id));
+      if (chip.box.style.order !== place) chip.box.style.order = place;
+      setText(chip.mark, marks[c.id] === 'favourite' ? ' ♥' : marks[c.id] === 'villain' ? ' 👎' : '');
+      chip.box.classList.toggle('away', c.away !== null);
       const doing = describe(sim, c);
       if (chip.doing.textContent !== doing) {
         chip.doing.textContent = doing;
@@ -254,13 +298,13 @@ export class Hud {
     });
 
     // Who is on which floor.
-    const whereKey = sim.characters.map((c) => c.level).join(',');
+    const whereKey = sim.characters.map((c) => (c.away ? 'out' : c.level)).join(',');
     if (whereKey === this.whereKey) return;
     this.whereKey = whereKey;
     for (const [level, b] of this.levelButtons) {
       b.dots.replaceChildren(
         ...sim.characters
-          .filter((c) => c.level === level)
+          .filter((c) => c.level === level && !c.away)
           .map((c) => {
             const dot = el('i', 'floor-dot');
             dot.style.background = css(c.color);

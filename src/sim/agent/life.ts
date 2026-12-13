@@ -1,3 +1,8 @@
+import { capitalise } from '../core/text.ts';
+import { challengeTidy } from '../family/challenges.ts';
+import { blockedNow } from '../family/director.ts';
+import { practise } from '../family/growth.ts';
+import { awayText, outingText, stepOuting } from '../family/week.ts';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { fill, lowerFirst, the } from '../core/text.ts';
 import { distanceMap, planRoute } from '../path/astar.ts';
@@ -108,6 +113,8 @@ export function newTask(action: ActionDef, fields: Partial<Task>): Task {
 
 /** "having a snack", "on the way to pee", "standing around". For "Viktor is ...". */
 export function describe(sim: Sim, c: Character): string {
+  const out = awayText(c);
+  if (out) return out;
   const task = c.task;
   if (task) {
     const action = actionOf(sim, task);
@@ -122,6 +129,9 @@ export function describe(sim: Sim, c: Character): string {
     if (task.phase === 'doing') return task.alone && action.alone ? action.alone.doing : fill(action.doing, name);
     return `going to ${lowerFirst(fill(action.label, name))}`;
   }
+  if (c.fire) return c.fire.role === 'fight' ? 'fighting the fire' : c.fire.role === 'flee' ? 'getting out of the house' : c.fire.role === 'freeze' ? 'frozen to the spot' : 'watching the fire';
+  const leaving = outingText(c);
+  if (leaving) return leaving;
   const quest = questText(sim, c);
   if (quest) return quest;
   if (c.activity === 'on-stairs') return 'on the stairs';
@@ -222,6 +232,8 @@ export function updateLife(sim: Sim, c: Character): void {
 
   // --- Nothing in hand: decide, unless walking somewhere or told to wait.
   if (c.route.length > 0 || c.wait > 0 || c.activity !== 'idle') return;
+  // Time to leave for work or school: that comes before anything but the toilet (family/week.ts).
+  if (c.outing && !c.alarms.bladder && !c.alarms.bowel && stepOuting(sim, c)) return;
   // Something they are about that is not done at one object (things/quests.ts). A pressing need comes first, unless they are locked out.
   if (c.quest) {
     const pressed = sim.autonomy && c.quest.kind !== 'get-in' && c.quest.kind !== 'let-in' && c.quest.kind !== 'raid' && NEEDS.some((need) => c.alarms[need]);
@@ -412,6 +424,7 @@ export function startTask(
   const world = sim.world;
   // What is kept locked is for whoever has the key, or thinks so (section 6.1).
   if (object.type.lock && !c.keysThought.includes(object.type.lock)) return false;
+  if (blockedNow(sim, object) !== null) return false;
   // Nobody sets out for what they know to be broken. What broke unseen they find out when they get there (section 7).
   if (object.broken && !worksWhenBroken(action) && (commanded || thinksBroken(c, object, sim.tick))) return false;
   if (action.takes && action.takes.from !== object.type.id) {
@@ -470,6 +483,8 @@ export function whyNot(sim: Sim, c: Character, object: WorldObject, action: Acti
   const world = sim.world;
   const name = the(object.type.name);
   if (object.broken && !worksWhenBroken(action)) return `${name} is broken`;
+  const blocked = blockedNow(sim, object);
+  if (blocked) return blocked;
   const from = walkStart(c);
   // A door they locked themself (they are in the bathroom) will be unlocked as they leave.
   if (object.type.lock && !c.keysThought.includes(object.type.lock)) return `${name} is locked`;
@@ -900,6 +915,8 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
     if (action.alcohol) c.drinks++;
     if (action.active) afterExertion(sim, c);
     if (action.hobby) progressWish(sim, c, action, task.totalTicks / TICKS_PER_GAME_HOUR);
+    practise(sim, c, action, task.totalTicks / TICKS_PER_GAME_HOUR);
+    challengeTidy(sim, c, action, task.commanded);
     if (action.duty === 'homework') finishHomework(sim, c);
     // The hour at the screen they bargained for is up: now for their side of it.
     if (action.group === 'screen' && owesHomework(sim, c) && !c.forbidden?.punished) c.forbidden = { group: 'screen', until: nextMorning(sim) };
@@ -1118,6 +1135,3 @@ function meltdownDecide(sim: Sim, c: Character): boolean {
   }
 }
 
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}

@@ -142,6 +142,7 @@ export class GameView {
   /** The floor the picked character was on when last looked at. */
   private followedLevel: number | null = null;
   private readonly queueLines = new Map<number, QueueLine | null>();
+  private readonly flames: THREE.Group[] = [];
   /** This frame's figures, in the order of the simulation's characters. */
   private readonly standing: (Standing & { level: number; wantX: number; wantZ: number })[] = [];
 
@@ -276,6 +277,48 @@ export class GameView {
     this.handHeld = false;
   }
 
+  /**
+   * A picture of the view as it stands, or with the camera over a spot of
+   * the floor on screen: a small JPEG as a data URL, for the photo album
+   * (docs/design.md section 2). Null if there is nothing to take one of.
+   */
+  photo(at: { x: number; y: number } | null = null, width = 420): string | null {
+    const source = this.canvas;
+    if (source.width === 0 || source.height === 0) return null;
+    const x = this.target.x;
+    const z = this.target.z;
+    if (at) {
+      this.target.x = at.x;
+      this.target.z = at.y;
+      this.updateCamera(0);
+    }
+    // Drawn and read in one go: the picture is only there until the browser shows the frame.
+    this.renderer.render(this.scene, this.camera);
+    const copy = document.createElement('canvas');
+    // Four by three, out of the middle of the view: closer in for a picture of somebody.
+    const sh = Math.round(source.height * (at ? 0.6 : 0.8));
+    const sw = Math.min(source.width, Math.round((sh * 4) / 3));
+    copy.width = width;
+    copy.height = Math.round((width * sh) / sw);
+    const context = copy.getContext('2d');
+    let url: string | null = null;
+    if (context) {
+      context.drawImage(source, (source.width - sw) / 2, (source.height - sh) / 2, sw, sh, 0, 0, copy.width, copy.height);
+      try {
+        url = copy.toDataURL('image/jpeg', 0.82);
+      } catch {
+        url = null;
+      }
+    }
+    if (at) {
+      this.target.x = x;
+      this.target.z = z;
+      this.updateCamera(0);
+      this.renderer.render(this.scene, this.camera);
+    }
+    return url;
+  }
+
   resize(): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -307,6 +350,7 @@ export class GameView {
     let character: number | null = null;
     let nearest = Infinity;
     for (const [id, view] of this.characters) {
+      if (!view.model.group.visible) continue;
       const hit = this.raycaster.intersectObject(view.model.pickShape, false)[0];
       if (!hit) continue;
       const distance = hit.distance + (view.side === 0 ? 0 : 1000);
@@ -365,7 +409,8 @@ export class GameView {
    */
   anchor(id: number): Anchor | null {
     const view = this.characters.get(id);
-    if (!view) return null;
+    // Out of the house: nothing to point at.
+    if (!view || !view.model.group.visible) return null;
     const at = this.toScreen(view.x, view.y + bubbleHeight(view.stance) * view.model.group.scale.y, view.z);
     return { x: at.x, y: at.y, side: view.side };
   }
@@ -479,6 +524,9 @@ export class GameView {
     this.selectRing.visible = false;
     sim.characters.forEach((c, i) => {
       const view = this.characters.get(c.id)!;
+      // At work, at school, out shopping: not in the picture.
+      view.model.group.visible = c.away === null;
+      if (c.away) return;
       const at = standing[i]!;
       const floor = (c.prevHeight + (c.height - c.prevHeight) * fraction) * LEVEL_HEIGHT;
       const on = c.pose.on !== null;
@@ -527,6 +575,7 @@ export class GameView {
     });
 
     this.drawRoute(routeOwner, fraction);
+    this.drawFlames(sim);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -616,7 +665,7 @@ export class GameView {
       this.chasing = false;
     }
     const view = c ? this.characters.get(c.id) : undefined;
-    if (!c || !view || !this.follow) {
+    if (!c || !view || !this.follow || c.away) {
       this.chasing = false;
       this.followedLevel = c ? c.level : null;
       return;
@@ -686,6 +735,37 @@ export class GameView {
     this.camera.updateProjectionMatrix();
     // So that bubbles are placed by this frame's camera, not the last one's.
     this.camera.updateMatrixWorld();
+  }
+
+  /** Flames over whatever is on fire (docs/design.md section 13.5): two flickering cones and their glow. */
+  private drawFlames(sim: Sim): void {
+    const fires = sim.family.fires;
+    for (let i = 0; i < Math.max(fires.length, this.flames.length); i++) {
+      let flame = this.flames[i];
+      const fire = fires[i];
+      if (!fire) {
+        if (flame) flame.visible = false;
+        continue;
+      }
+      if (!flame) {
+        flame = new THREE.Group();
+        const outer = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 7), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.85 }));
+        const inner = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.75, 7), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+        outer.position.y = 0.55;
+        inner.position.y = 0.4;
+        flame.add(outer, inner, new THREE.PointLight(0xff8a30, 6, 5));
+        this.scene.add(flame);
+        this.flames[i] = flame;
+      }
+      const object = sim.world.objects[fire.object]!;
+      // Seen on the floor it is on, and through the glass of a peek.
+      flame.visible = object.level === this.level || (this.peekAmount > 0 && object.level === this.level - 1);
+      const flicker = 1 + 0.18 * Math.sin(this.seconds * 17 + i * 2.1) + 0.1 * Math.sin(this.seconds * 31 + i);
+      // It grows as it burns: a few minutes to full height.
+      const grown = Math.min(1, 0.45 + (sim.tick - fire.since) / (8 * 20));
+      flame.position.set(object.x + object.w / 2, object.level * LEVEL_HEIGHT + 0.7, object.y + object.h / 2);
+      flame.scale.set(grown * (2 - flicker), grown * flicker, grown * (2 - flicker));
+    }
   }
 
   private drawRoute(c: Character | null, fraction: number): void {

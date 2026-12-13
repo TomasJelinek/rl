@@ -1,3 +1,5 @@
+import { calm, ignite } from '../family/director.ts';
+import { isGreatDay } from '../family/growth.ts';
 import { TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from '../core/calendar.ts';
 import { the } from '../core/text.ts';
 import type { Sim } from '../sim.ts';
@@ -123,7 +125,9 @@ export function mishapChance(c: Character, kind: MishapKind): number {
  * A botched repair leaves the thing broken.
  */
 export function rollMishap(sim: Sim, c: Character, object: WorldObject, kind: MishapKind): boolean {
-  if (sim.rng.next() >= mishapChance(c, kind)) return false;
+  // On a great day nothing goes wrong; and trouble keeps its distance from trouble (section 12).
+  if (isGreatDay(sim, c)) return false;
+  if (sim.rng.next() >= mishapChance(c, kind) * calm(sim)) return false;
   const name = the(object.type.name);
   switch (kind) {
     case 'burn':
@@ -152,6 +156,8 @@ export function rollMishap(sim: Sim, c: Character, object: WorldObject, kind: Mi
       sim.record('mishap', c, `${c.name} got a shock from ${name}. It is still broken.`, { object: object.index });
       break;
   }
+  // Now and then it does not stop at burnt food or a spark (section 13.5).
+  if (sim.life && (kind === 'burn' || kind === 'shock') && sim.rng.next() < (kind === 'burn' ? 0.2 : 0.1)) ignite(sim, object, c);
   react(sim, c, kind === 'shock' ? '⚡' : '😱', 2);
   addStress(sim, c, kind === 'shock' ? 12 : 6);
   if (witnesses(sim, c).length > 0) addShame(c, 8);

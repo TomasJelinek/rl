@@ -6,16 +6,20 @@
  *   npm run balance -- --days 7 --seed 1
  *   npm run balance -- --days 7 --seed 1 --chronicle     (every entry, not only the counts)
  *   npm run balance -- --days 1 --seed 1 --talk          (everything that was said)
+ *   npm run balance -- --days 7 --seed 1 --plain         (no jobs, no school, no Director: the house on its own)
  */
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { NOVAK_LIFE } from '../src/data/life.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
 import { actionOf } from '../src/sim/agent/life.ts';
 import { NEEDS, NEED_INFO, type Need } from '../src/sim/agent/needs.ts';
 import { TICKS_PER_DAY, TICKS_PER_GAME_HOUR, dateAtTick, formatClock } from '../src/sim/core/calendar.ts';
+import { householdMoney } from '../src/sim/family/week.ts';
+import { SKILLS } from '../src/sim/family/growth.ts';
 import { Sim } from '../src/sim/sim.ts';
 
 function arg(name: string, fallback: number): number {
@@ -29,7 +33,7 @@ const seed = arg('seed', 1);
 const showChronicle = process.argv.includes('--chronicle');
 const showTalk = process.argv.includes('--talk');
 
-const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS });
+const sim = new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, language: EN, belongings: NOVAK_THINGS, life: process.argv.includes('--plain') ? undefined : NOVAK_LIFE });
 
 interface Report {
   ticksBy: Map<string, number>;
@@ -66,7 +70,8 @@ for (let t = 0; t < total; t++) {
     const report = reports[c.id]!;
     const task = c.task;
     let key: string;
-    if (!task) key = c.route.length > 0 ? 'Walking' : 'Idle';
+    if (c.away) key = c.away.kind === 'shop' ? 'Out shopping' : c.away.kind === 'work' ? 'At work' : 'At school';
+    else if (!task) key = c.route.length > 0 ? 'Walking' : 'Idle';
     else if (task.phase === 'waiting') key = 'Waiting for the bathroom';
     else if (task.phase === 'going') key = 'Walking';
     else key = actionOf(sim, task).label.replace('{name}', task.person === null ? 'things' : 'someone');
@@ -106,6 +111,20 @@ console.log(
   `  Things: locked up ×${n('locked-up')}, unlocked ×${n('unlocked')}, locked out ×${n('locked-out')}, let in ×${n('let-in')}, climbed in ×${n('climbed-in')}, slept out ×${n('slept-out')}, raids ×${n('sneaked-out')}, put back ×${n('put-back')}, punished ×${n('punished')}, missed ×${n('missed')}, taken ×${n('took')}, given ×${n('gave')}, dropped ×${n('dropped')}, returned ×${n('returned')}; carried: ${sim.characters.map((c) => `${c.name} ${sim.items.filter((i) => i.place.at === 'pocket' && i.place.who === c.id).map((i) => i.icon).join('') || '-'}`).join(', ')}; lying about ×${sim.items.filter((i) => i.place.at === 'floor').length}`,
 );
 console.log(`  Humour: jokes ×${n('joke')}, laughs ×${n('laughed')}, offended ×${n('offended')}, sided ×${n('sided')}, running jokes ×${n('running-joke')}, prank wars ×${n('prank-war')}, nicknames: ${sim.nicknames.map((k) => `${k.name} (${sim.characters[k.of]!.name}${k.stuck ? ', stuck' : ''})`).join(', ') || 'none'}`);
+if (sim.life) {
+  const stores = sim.world.objects.filter((o) => o.type.stock).map((o) => `${o.stock}/${o.type.stock}`).join(', ');
+  console.log(
+    `  The week: left ×${n('left')}, came home ×${n('came-home')}, stayed home ×${n('stayed-home')}, never got out ×${n('short')}, work news ×${n('work')}, school news ×${n('school')}, reports read ×${n('report')}; dinners and the like: all there ×${n('ritual')}, some ×${n('ritual-part')}, missed by someone ×${n('missed-ritual')}, no dinner ×${n('no-dinner')}; sent to bed ×${n('bedtime')}`,
+  );
+  console.log(`  Money: ${Math.round(householdMoney(sim))} in the house and the bank (bank ${Math.round(sim.family.bank)}), wages ×${n('wages')}, bills ×${n('bills')}, pocket money ×${n('pocket-money')}, shopping ×${n('shopped')}; stores ${stores}`);
+  console.log(
+    `  Growing: skills ${sim.characters.map((c) => `${c.name} ${SKILLS.filter((s) => c.skills[s] >= 0.05).map((s) => `${s} ${c.skills[s].toFixed(1)}`).join(' ') || '-'}`).join('; ')}; great days ×${n('great-day')}, coping ×${n('coping')}, meltdowns ×${n('meltdown')}`,
+  );
+  console.log(`  Dreams: dreamt ×${n('dream')}, told ×${n('dream-told')}, talked in their sleep ×${n('mumbled') + n('sleep-talk')} (heard ×${n('sleep-talk')}), whispered to ×${n('whispered')}`);
+  console.log(
+    `  The Director (${sim.family.director}): events ×${n('director')}, power cuts ×${n('power')}, storms ×${n('storm')}, scuffles ×${n('scuffle')}, separated ×${n('separated')}, fires ×${n('fire')}, doused ×${n('doused')}, burnt out ×${n('burnt-out')}, brigade ×${n('brigade')}; challenges met ×${n('challenge')}: ${Object.keys(sim.family.challenges).join(', ') || 'none'}`,
+  );
+}
 if (showTalk) {
   console.log('\n##### What was said');
   for (const line of transcript) console.log(line);

@@ -10,6 +10,10 @@ export function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
+export function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Fills `{name}` in an action's text with the object it is done to. */
 export function fill(template: string, objectName: string | null): string {
   return template.replace('{name}', objectName ? the(objectName) : 'it');

@@ -580,10 +580,10 @@ export function intrigueReply(sim: Sim, me: Character, you: Character, last: Mov
  */
 export function checkHomework(sim: Sim): void {
   for (const child of sim.characters) {
-    if (child.homework !== 'due') continue;
+    if (child.homework !== 'due' || child.away) continue;
     const subject = homeworkSubject(child.id);
     for (const parent of sim.characters) {
-      if (child.relations[parent.id]?.role !== 'parent' || parent.pose.asleep) continue;
+      if (child.relations[parent.id]?.role !== 'parent' || parent.pose.asleep || parent.away) continue;
       const belief = findBelief(parent.beliefs, subject, 'homework');
       if (!belief || belief.object !== 'done' || belief.source.kind !== 'told' || belief.source.by !== child.id) continue;
       if (sim.rng.next() >= parent.attributes.perception * 0.08) continue;

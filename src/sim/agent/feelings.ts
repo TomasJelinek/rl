@@ -55,8 +55,10 @@ export function meltdownStyle(c: Character): MeltdownStyle {
 /** The others who can see this character right now: awake, on the same floor, in line of sight. */
 export function witnesses(sim: Sim, c: Character): Character[] {
   const seen: Character[] = [];
+  // Nobody at home sees whoever is out, and those who are out do not see each other.
+  if (c.away) return seen;
   for (const other of sim.characters) {
-    if (other === c || other.pose.asleep || other.level !== c.level) continue;
+    if (other === c || other.away || other.pose.asleep || other.level !== c.level) continue;
     if (Math.hypot(other.x - c.x, other.y - c.y) > SIGHT) continue;
     if (sim.world.sees(c.level, other.x, other.y, c.x, c.y)) seen.push(other);
   }
@@ -88,7 +90,8 @@ export function updateFeelings(sim: Sim, c: Character): void {
   let up = 0;
   for (const need of NEEDS) {
     if (c.alarms[need]) up += 0.3;
-    else if (c.needs[need] < 30) up += 0.075;
+    // With a day's work behind them, only what is bad enough to wake them is felt in their sleep.
+    else if (c.needs[need] < 30 && !(sim.life && c.pose.asleep)) up += 0.075;
   }
   if (c.task?.phase === 'waiting') up += 0.6;
   if (c.sick) up += 0.03;

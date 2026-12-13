@@ -90,7 +90,7 @@ export const NOVAKS: readonly PersonDef[] = [
     speech: { pet: ['literally', 'whatever'], catchphrase: 'I am not even joking', catchWhen: ['insist'], pitch: 330 },
     // Teases, and cannot stand being called lazy.
     humour: { style: 'teasing', sore: ['lazy'] },
-    // Her fear, the school report being read, comes with school (step 9).
+    fears: [{ id: 'report', label: 'her school report being read', event: true }],
     wishes: [
       { hobby: 'games', label: 'beat the final boss', hours: 5 },
       { hobby: 'guitar', label: 'learn the new song', hours: 3 },

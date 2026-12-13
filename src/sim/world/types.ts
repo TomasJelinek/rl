@@ -145,6 +145,8 @@ export interface ObjectTypeDef {
   wallMounted?: boolean;
   /** Can break with use, and then needs a repair. */
   breakable?: boolean;
+  /** It runs on electricity: no use in a power cut (section 12). */
+  electric?: boolean;
   /** Breaks at a knock, and can be knocked over in passing: a vase. */
   fragile?: boolean;
   /** How many people can use it at once: two in a double bed, three on the sofa. Default 1. */

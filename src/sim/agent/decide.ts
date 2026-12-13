@@ -1,3 +1,6 @@
+import { blockedNow } from '../family/director.ts';
+import { skillFun } from '../family/growth.ts';
+import { dinnerComing } from '../family/week.ts';
 import { dateAtTick } from '../core/calendar.ts';
 import { fill } from '../core/text.ts';
 import { distanceMap } from '../path/astar.ts';
@@ -74,7 +77,7 @@ export function hobbyFactor(c: Character, action: ActionDef): number {
 
 /** How much of an action's Fun this character gets out of it right now. */
 export function funFactor(c: Character, object: WorldObject, action: ActionDef): number {
-  return varietyFactor(c, object, action) * hobbyFactor(c, action);
+  return varietyFactor(c, object, action) * hobbyFactor(c, action) * skillFun(c, action);
 }
 
 /** How many places an action takes up: lying down on the sofa takes all of it. */
@@ -213,6 +216,8 @@ export function suits(sim: Sim, c: Character, object: WorldObject, action: Actio
   if (action === REPAIR) return c.stage !== 'child';
   if (action.duty === 'homework') return c.stage !== 'adult';
   if (action.hidden || action.autonomous === false) return false;
+  // No power, a storm, a fire; and nobody cooks for themself when dinner is on its way.
+  if (blockedNow(sim, object) !== null || (action.id === 'cook' && dinnerComing(sim))) return false;
   if (action.stages && !action.stages.includes(c.stage)) return false;
   if (action.cleans && c.stage === 'child') return false;
   if (action.sleep && c.bed !== null && object.index !== c.bed && (action.until !== undefined || /bed$/.test(object.type.id))) return false;
@@ -442,7 +447,7 @@ export function weigh(sim: Sim, c: Character): Option[] {
 
   // --- The others in the house.
   for (const other of sim.characters) {
-    if (other === c || other.pose.asleep || other.activity === 'on-stairs') continue;
+    if (other === c || other.away || other.pose.asleep || other.activity === 'on-stairs') continue;
     const where = tileOf(other);
     const d = dist[world.nodeId(where)]!;
     if (d === Infinity) continue;

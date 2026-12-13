@@ -3,6 +3,7 @@ import { describe } from '../sim/agent/life.ts';
 import { CRITICAL, NEEDS, NEED_INFO, type Need } from '../sim/agent/needs.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
+import { dreamLines, lifeConditions, pocketLine, skillRows, type Mark } from './life.ts';
 import {
   STRESS_STEPS,
   attributeRows,
@@ -139,20 +140,30 @@ export class Inspector {
   private lastOptions = '';
   private readonly sim: Sim;
   private readonly onPick: (id: number) => void;
+  private readonly marks: MarkBook;
+  private readonly money = el('div', 'who-about');
+  private readonly heart = el('button', 'mark-button', '♥');
+  private readonly thumb = el('button', 'mark-button', '👎');
 
-  constructor(root: HTMLElement, sim: Sim, onClose: () => void, onPick: (id: number) => void = () => {}) {
+  constructor(root: HTMLElement, sim: Sim, onClose: () => void, onPick: (id: number) => void = () => {}, marks: MarkBook = { all: () => ({}), toggle: () => {} }) {
     this.sim = sim;
     this.onPick = onPick;
+    this.marks = marks;
 
     const header = el('div', 'who');
     const portrait = el('div', 'portrait');
     portrait.append(this.shirt, this.head, this.hair);
     const text = el('div', 'who-text');
-    text.append(this.name, this.about);
+    text.append(this.name, this.about, this.money);
+    // A heart for a favourite, a thumbs-down for a villain: the marked come with alerts (section 2).
+    this.heart.title = 'A favourite: first in the row of people, and you are told what happens to them';
+    this.thumb.title = 'A villain: last in the row of people, and you are told what they get up to';
+    this.heart.addEventListener('click', () => this.shownFor >= 0 && this.marks.toggle(this.shownFor, 'favourite'));
+    this.thumb.addEventListener('click', () => this.shownFor >= 0 && this.marks.toggle(this.shownFor, 'villain'));
     const close = el('button', 'close', '✕');
     close.title = 'Close (Esc)';
     close.addEventListener('click', onClose);
-    header.append(portrait, text, close);
+    header.append(portrait, text, this.heart, this.thumb, close);
 
     const how = el('div', 'how');
     how.append(this.sentence, this.states);
@@ -241,16 +252,21 @@ export class Inspector {
     if (clock - this.slowAt >= MIND_REFRESH) {
       this.slowAt = clock;
       setText(this.hook, storyLine(this.sim, c));
+      this.money.hidden = this.sim.life === null;
+      setText(this.money, pocketLine(this.sim, c));
       if (this.tab === 'character') this.showSheet(c);
       else if (this.tab === 'people') this.showPeople(c);
       else if (this.tab === 'mind') this.showMind(c);
     }
+    const mark = this.marks.all()[c.id];
+    this.heart.classList.toggle('on', mark === 'favourite');
+    this.thumb.classList.toggle('on', mark === 'villain');
     if (this.tab === 'mind') this.showTalk(c);
     if (this.tab !== 'now') return;
 
     setText(this.sentence, summary(c));
     // Only when they apply: a meltdown, an illness, too much or too little energy.
-    const states = conditions(c);
+    const states = [...lifeConditions(this.sim, c), ...conditions(c)];
     const statesKey = states.join('|');
     if (statesKey !== this.lastStates) {
       this.lastStates = statesKey;
@@ -259,7 +275,7 @@ export class Inspector {
 
     setText(this.doing, `${c.name} is ${describe(this.sim, c)}.`);
     const task = c.task;
-    setText(this.why, task ? `Why: ${task.why}` : 'Why: nothing needs doing');
+    setText(this.why, c.away ? 'Why: it is that time of the week' : task ? `Why: ${task.why}` : 'Why: nothing needs doing');
     const judging = canJudge(this.sim, c);
     this.judgeRow.hidden = !judging;
     if (judging) setText(this.judged, `Just finished ${c.lastDone!.doing}:`);
@@ -301,11 +317,12 @@ export class Inspector {
       );
     }
 
-    const shown = c.options.slice(0, SHOWN_OPTIONS);
-    const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.person}:${task?.action}`;
+    // Nothing is weighed while somebody is out.
+    const shown = c.away ? [] : c.options.slice(0, SHOWN_OPTIONS);
+    const optionsKey = shown.map((o) => `${o.label}:${o.score.toFixed(1)}:${o.why}`).join('|') + `|${task?.object}:${task?.person}:${task?.action}:${c.away !== null}`;
     if (optionsKey !== this.lastOptions) {
       this.lastOptions = optionsKey;
-      if (shown.length === 0) this.options.replaceChildren(el('div', 'option none', 'Nothing yet.'));
+      if (shown.length === 0) this.options.replaceChildren(el('div', 'option none', c.away ? 'Not at home.' : 'Nothing yet.'));
       else {
         this.options.replaceChildren(
           ...shown.map((o) => {
@@ -323,10 +340,7 @@ export class Inspector {
   private showSheet(c: Character): void {
     const attributes = attributeRows(c);
     const personality = personalityRows(c);
-    const skills: [string, number][] = [
-      ['Cooking', c.skills.cooking],
-      ['Handiness', c.skills.handiness],
-    ];
+    const skills: [string, number][] = skillRows(c).map((row) => [row.label, row.value]);
     const lists: [string, string[]][] = [
       ['Quirks', c.quirks.length > 0 ? [quirkLine(c)] : []],
       ['Hobbies', Object.keys(c.hobbies).length > 0 ? [hobbyLine(c)] : []],
@@ -405,6 +419,7 @@ export class Inspector {
       ['Thinking', thinking ? [thinking] : []],
       ['Looking into', caseLines(this.sim, c)],
       ['Carries', carryLines(this.sim, c)],
+      ['Last night', dreamLines(c)],
       ['Believes', beliefLines(this.sim, c)],
       ['Remembers', memoryLines(this.sim, c, SHOWN_MEMORIES)],
       ['The Voice', voiceLines(this.sim, c)],
@@ -440,9 +455,8 @@ export class Inspector {
         rows.push(row);
       }
     }
-    add(parts[2]![0], parts[2]![1]);
-    add(parts[3]![0], parts[3]![1]);
-    add(parts[4]![0], parts[4]![1]);
+    // Everything after the secrets, in the order given: carried, dreamt, believed, remembered, and the Voice.
+    for (const [label, lines] of parts.slice(2)) add(label, lines);
     if (rows.length === 0) rows.push(el('div', 'option none', 'Nothing on their mind.'));
     this.mind.replaceChildren(...rows);
   }
@@ -493,6 +507,12 @@ function gauge(name: string, percent: number, value: string, word = '', state = 
   row.append(el('div', 'gauge-name', name), bar, el('div', 'need-value', value));
   if (word) row.append(el('div', 'gauge-word', word));
   return row;
+}
+
+/** Hearts and thumbs-down: who has one, and how one is given or taken back. */
+export interface MarkBook {
+  all(): Readonly<Record<number, Mark>>;
+  toggle(id: number, mark: Mark): void;
 }
 
 /** The headings the player has folded away. Kept by title, so a part that is built again stays folded. */

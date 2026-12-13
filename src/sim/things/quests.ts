@@ -89,11 +89,17 @@ export function hourOf(tick: number): number {
   return ((START_MINUTE_OF_DAY + tick / MINUTE) / 60) % 24;
 }
 
+/** Off the lot at work or school: not here to see, hear, lock up or be robbed. */
+function gone(c: Character): boolean {
+  return c.away !== null;
+}
+
 function awake(c: Character): boolean {
   return !c.pose.asleep;
 }
 
 function outdoors(sim: Sim, c: Character): boolean {
+  if (gone(c)) return true;
   const at = tileOf(c);
   return sim.world.roomAtTile(at.level, at.x, at.y)?.outdoor === true;
 }
@@ -500,10 +506,10 @@ function answerBell(sim: Sim, c: Character, door: Door): Character | null {
   const lock = door.lock;
   const inside = sim.characters.filter((o) => o !== c && !outdoors(sim, o) && !o.meltdown && holdsKey(o, lock) && o.quest?.kind !== 'let-in');
   const near = (o: Character): number => Math.abs(o.x - door.x) + Math.abs(o.y - door.y) + Math.abs(o.level - door.level) * 12;
-  const up = inside.filter((o) => awake(o) && !(o.task?.commanded ?? false)).sort((a, b) => near(a) - near(b) || a.id - b.id)[0];
+  const up = inside.filter((o) => awake(o) && !gone(o) && !(o.task?.commanded ?? false)).sort((a, b) => near(a) - near(b) || a.id - b.id)[0];
   if (up) return up;
   // The bell at night: a light sleeper hears it, a heavy one snores on.
-  for (const sleeper of inside.filter((o) => !awake(o))) {
+  for (const sleeper of inside.filter((o) => !awake(o) && !gone(o))) {
     const hears = sleeper.attributes.perception * 0.06 - (hasQuirk(sleeper, 'snorer') ? 0.1 : 0);
     if (sim.rng.next() < hears) return sleeper;
   }
@@ -1073,6 +1079,7 @@ export function updateThings(sim: Sim): void {
     if (item.place.at !== 'floor') continue;
     const { level, x, y } = item.place;
     for (const c of sim.characters) {
+      if (gone(c)) continue;
       // Their own they know at a glance, from across the room; another's only when they all but step on it.
       const far = Math.hypot(c.x - (x + 0.5), c.y - (y + 0.5));
       if (!awake(c) || c.meltdown || c.level !== level || far > (item.owner === c.id ? 4 : 1.6)) continue;
@@ -1086,16 +1093,19 @@ export function updateThings(sim: Sim): void {
   }
 
   // Whoever is by what they keep count of sees whether some of it has gone.
-  if (sim.tick % (10 * MINUTE) === 0) for (const c of sim.characters) if (awake(c) && !c.meltdown && c.quest === null) count(sim, c);
+  if (sim.tick % (10 * MINUTE) === 0) for (const c of sim.characters) if (awake(c) && !gone(c) && !c.meltdown && c.quest === null) count(sim, c);
   // Shut in the shed without the key: the latch turns from inside.
-  if (sim.tick % (10 * MINUTE) === 0) for (const c of sim.characters) if (awake(c) && !c.meltdown) letOut(sim, c);
+  if (sim.tick % (10 * MINUTE) === 0) for (const c of sim.characters) if (awake(c) && !gone(c) && !c.meltdown) letOut(sim, c);
 
   if (!sim.autonomy) return;
   const onTheHour = sim.tick % HOUR === 0;
+  // The grown-ups who would notice: at home, and awake.
+  const nobodyUp = sim.characters.every((o) => o.stage !== 'adult' || !awake(o) || gone(o));
   for (const c of sim.characters) {
+    if (gone(c) || c.outing || c.fire) continue;
     if (!awake(c)) {
       // The young ones, in the small hours.
-      if (onTheHour && (hour >= 23 || hour < 3) && sim.characters.every((o) => o.stage !== 'adult' || !awake(o))) maybeRaid(sim, c);
+      if (onTheHour && (hour >= 23 || hour < 3) && nobodyUp) maybeRaid(sim, c);
       continue;
     }
     if (c.meltdown) continue;
@@ -1126,7 +1136,7 @@ export function updateThings(sim: Sim): void {
       if (c.quest !== null) continue;
     }
     if (onTheHour) {
-      if ((hour >= 23 || hour < 3) && sim.characters.every((o) => o.stage !== 'adult' || !awake(o))) maybeRaid(sim, c);
+      if ((hour >= 23 || hour < 3) && nobodyUp) maybeRaid(sim, c);
       if (c.quest === null && !night) maybePilfer(sim, c);
     }
   }

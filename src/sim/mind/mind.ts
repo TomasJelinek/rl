@@ -430,6 +430,8 @@ export function fearOf(sim: Sim, c: Character, object: WorldObject, action: Acti
   const world = sim.world;
   const room = world.roomOf(object);
   for (const fear of c.fears) {
+    // Not a place or a thing to do, but something that happens to them: faced when it happens.
+    if (fear.event) continue;
     if (fear.action && fear.action !== action.id) continue;
     if (fear.room && room?.id !== fear.room) continue;
     if (fear.night && !isDark(sim.tick)) continue;

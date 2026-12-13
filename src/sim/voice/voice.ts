@@ -1,3 +1,4 @@
+import { whisper } from '../family/dreams.ts';
 import { CHAT, type ActionDef } from '../agent/actions.ts';
 import { hasQuirk, tileOf, type Character } from '../agent/character.ts';
 import { addStress, react } from '../agent/feelings.ts';
@@ -567,7 +568,7 @@ function open(sim: Sim, c: Character, appeal: Omit<Appeal, 'id' | 'text' | 'aske
 }
 
 function mayAppeal(sim: Sim, c: Character): boolean {
-  return awake(c) && !c.meltdown && c.talk === null && c.voiceTrust >= VOICE_IGNORED && !sim.appeals.some((a) => a.from === c.id) && sim.appeals.length < 2;
+  return awake(c) && !c.away && !c.meltdown && c.talk === null && c.voiceTrust >= VOICE_IGNORED && !sim.appeals.some((a) => a.from === c.id) && sim.appeals.length < 2;
 }
 
 /** The thing they came for is gone: the Voice put it out of sight (section 9.8). They ask where it is. */
@@ -684,6 +685,8 @@ export function setHidden(sim: Sim, object: WorldObject, hidden: boolean): void 
 /** Whether there is still something to answer: the thing is still gone, the case still open, the secret still kept. */
 function stands(sim: Sim, appeal: Appeal): boolean {
   const c = sim.characters[appeal.from]!;
+  // Gone to work: the question went with them.
+  if (c.away) return false;
   if (appeal.kind === 'where') return sim.world.objects[appeal.object!]?.hidden === true;
   if (appeal.kind === 'lost') {
     const item = sim.items[appeal.item!];
@@ -826,7 +829,9 @@ export function voiceSays(sim: Sim, c: Character, tokens: readonly VoiceToken[])
   }
   // The rest is for their ears: asleep, they hear none of it.
   if (!awake(c)) {
-    sim.record('refused', c, `${c.name} is asleep and did not hear.`, {});
+    // A statement whispered to a sleeper goes into the dream (section 7.1).
+    if (sim.life && meaning.kind === 'tell') whisper(sim, c, meaning.statement);
+    else sim.record('refused', c, `${c.name} is asleep and did not hear.`, {});
     return meaning;
   }
   switch (meaning.kind) {

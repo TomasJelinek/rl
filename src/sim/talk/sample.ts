@@ -201,6 +201,15 @@ export function sampleThoughts(sim: Sim): Sample[] {
       }
       add([{ act: 'Accuse', tone: 'angry', content: { subject: you, verb: 'get-into', object: find('liquor_cabinet'), time: 'past' } }]);
       short('Refuse', 'mine');
+      short('Refuse', 'not-yet');
+      short('Inform', 'dinner');
+      short('Inform', 'film');
+      short('Request', 'bed');
+      short('Request', 'stop-it');
+      short('Complain', 'fire');
+      add([{ act: 'Inform', kind: 'dream', tone: 'playful', link: 'and', content: { subject: find('fridge'), verb: 'chase', object: I, time: 'past' }, reason: { subject: third, verb: 'eat', object: find('sofa'), time: 'past' } }]);
+      add([{ act: 'Inform', kind: 'dream', tone: 'afraid', link: 'and', content: { subject: I, verb: 'hug', object: find('bathtub'), time: 'past' }, reason: { subject: find('tv'), verb: 'hug', object: third, time: 'past' } }]);
+      add([{ act: 'Inform', kind: 'mumble', content: { subject: third, verb: 'hide', object: find('vase'), time: 'past' } }], { alone: true });
       short('Agree', 'here');
       add([{ act: 'Request', kind: 'let-in', tone: 'irritated', content: say }], { alone: true });
       add([{ act: 'Ask', kind: 'out-there', tone: n % 2 === 0 ? 'irritated' : 'neutral', content: say }]);

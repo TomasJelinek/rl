@@ -1,3 +1,7 @@
+import type { FireRole } from '../family/director.ts';
+import type { Dream } from '../family/dreams.ts';
+import type { Skills } from '../family/growth.ts';
+import type { Away, Outing } from '../family/week.ts';
 import type { Belief } from '../mind/beliefs.ts';
 import type { Recall } from '../mind/memory.ts';
 import type { Case } from '../mind/secrets.ts';
@@ -98,6 +102,8 @@ export interface Meltdown {
 /** Something a character dreads (docs/design.md section 4.6). Every condition given must hold. */
 export interface FearDef {
   id: string;
+  /** Something that happens to them, not somewhere they go or something they do: a school report read out. */
+  event?: boolean;
   /** After "afraid of": "the cellar at night". */
   label: string;
   /** Being in this room. */
@@ -217,7 +223,7 @@ export interface PersonDef {
   likes: string[];
   hates: string[];
   /** 0–10 (section 4.5). */
-  skills: { cooking: number; handiness: number };
+  skills: Partial<Skills>;
   /** What the others are to them, by name: for Tom, `{ Hana: 'parent' }`. */
   family?: Record<string, Role>;
   fears?: FearDef[];
@@ -312,7 +318,7 @@ export interface Character {
   hobbies: Record<string, number>;
   likes: string[];
   hates: string[];
-  skills: { cooking: number; handiness: number };
+  skills: Skills;
 
   // --- Where they are
   x: number;
@@ -401,6 +407,26 @@ export interface Character {
   /** Things of theirs they know to be missing and have not yet had the time to look for. */
   lost: number[];
 
+  // --- A full life (section 10)
+  /** Off the lot: at work, at school, out shopping. Nobody sees or hears them, and nothing happens to them here. */
+  away: Away | null;
+  /** About to leave: on the way to the edge of the lot. */
+  outing: Outing | null;
+  /** What came home from school and has not been looked at. */
+  report: { good: boolean; letter: boolean; tick: number; hidden: boolean } | null;
+  /** How often they have been sent to bed tonight. */
+  bedCalls: number;
+  /** Hours of good mood in a row, the day of their last great day, and when they last let off steam. */
+  goodHours: number;
+  greatDay: number;
+  coped: number;
+  /** Tonight's dream, or the piece of it they still have; the night they last dreamt; and what the Voice whispered. */
+  dream: Dream | null;
+  dreamt: number;
+  whisper: Statement | null;
+  /** What they are doing about the fire. */
+  fire: FireRole | null;
+
   // --- Truth, lies and humour (sections 8.5 and 8.6)
   /** What they are trying to get to the bottom of: who broke the vase. */
   cases: Case[];
@@ -484,7 +510,7 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     hobbies: { ...def.hobbies },
     likes: [...def.likes],
     hates: [...def.hates],
-    skills: { ...def.skills },
+    skills: { cooking: 0, handiness: 0, fitness: 0, gaming: 0, music: 0, ...def.skills },
     x: at.x + 0.5,
     y: at.y + 0.5,
     level: at.level,
@@ -541,6 +567,17 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     counted: {},
     patted: -1,
     lost: [],
+    away: null,
+    outing: null,
+    report: null,
+    bedCalls: 0,
+    goodHours: 0,
+    greatDay: -1,
+    coped: -100000,
+    dream: null,
+    dreamt: -1,
+    whisper: null,
+    fire: null,
     cases: [],
     seenAt: {},
     inRoom: null,

@@ -1,6 +1,8 @@
 import type { GameView } from '../render/view.ts';
 import { DIRTY } from '../sim/agent/actions.ts';
 import { iconOf } from '../sim/agent/life.ts';
+import { burning } from '../sim/family/director.ts';
+import { dreaming } from '../sim/family/dreams.ts';
 import type { Sim } from '../sim/sim.ts';
 import { css, el, setText } from './dom.ts';
 import { MELTDOWN_ICONS, speechBubble } from './words.ts';
@@ -92,7 +94,9 @@ export class Overlays {
       // Being ill or beside themself rides along as a small tag, or fills the bubble if it is empty.
       const melting = c.meltdown ? MELTDOWN_ICONS[c.meltdown.style] : '';
       let icon = c.pose.asleep ? '💤' : (iconOf(sim, c) ?? '');
-      let tag = `${melting && melting !== icon ? melting : ''}${c.sick ? '🤒' : ''}`;
+      // A dream shows over the sleeper for a while (section 7.1).
+      const dream = dreaming(sim, c);
+      let tag = `${melting && melting !== icon ? melting : ''}${c.sick ? '🤒' : ''}${dream ? dream.icon : ''}`;
       // Speaking: at a speed that leaves time to read, the sentence itself;
       // faster, what it is about and in what tone (section 8.7).
       const speech = at !== null && !away ? speechBubble(c, sim.tick, this.speed()) : null;
@@ -183,7 +187,8 @@ export class Overlays {
 
     for (const object of sim.world.objects) {
       const dirty = object.dirt >= DIRTY;
-      const at = object.broken || dirty || object.hidden ? this.view.objectAnchor(object) : null;
+      const alight = sim.family.fires.length > 0 && burning(sim, object);
+      const at = object.broken || dirty || object.hidden || alight ? this.view.objectAnchor(object) : null;
       let badge = this.badges.get(object.index);
       if (!at) {
         if (badge) badge.hidden = true;
@@ -196,7 +201,8 @@ export class Overlays {
       }
       badge.hidden = false;
       // Hidden by the Voice: only the player sees where it was.
-      setText(badge, object.hidden ? '🫥' : `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
+      setText(badge, alight ? '🔥' : object.hidden ? '🫥' : `${object.broken ? '🔧' : ''}${dirty ? '🧽' : ''}`);
+      badge.classList.toggle('fire', alight);
       badge.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
     }
 

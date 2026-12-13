@@ -78,8 +78,9 @@ export function readingTicks(text: string): number {
 /** Everyone awake who can hear this character: close by, with no wall or shut door between. */
 export function hearers(sim: Sim, c: Character): Character[] {
   const heard: Character[] = [];
+  if (c.away) return heard;
   for (const other of sim.characters) {
-    if (other === c || other.pose.asleep || other.level !== c.level) continue;
+    if (other === c || other.away || other.pose.asleep || other.level !== c.level) continue;
     if (Math.hypot(other.x - c.x, other.y - c.y) > EARSHOT) continue;
     if (sim.world.sees(c.level, c.x, c.y, other.x, other.y)) heard.push(other);
   }
@@ -188,6 +189,8 @@ export interface SpeakOptions {
   /** What the speaker is standing at. */
   here?: Ref | null;
   gesture?: string;
+  /** Said in their sleep (section 7.1). */
+  asleep?: boolean;
 }
 
 /**
@@ -197,7 +200,9 @@ export interface SpeakOptions {
  */
 export function speak(sim: Sim, speaker: Character, thoughts: readonly Thought[], options: SpeakOptions = {}): Utterance | null {
   const lang = sim.lang;
-  if (!lang || thoughts.length === 0 || speaker.pose.asleep) return null;
+  if (!lang || thoughts.length === 0 || (speaker.pose.asleep && !options.asleep)) return null;
+  // Nobody speaks from work, and nobody is spoken to there.
+  if (speaker.away || options.to?.away) return null;
   const listener = options.to ?? null;
   const cutoff = sim.tick - REPEAT_TICKS;
   const lately = new Set(speaker.spoken.filter((s) => s.tick > cutoff).map((s) => s.text));

@@ -1,6 +1,7 @@
 import { ADVERTS } from '../src/data/actions.ts';
 import { NOVAK_THINGS } from '../src/data/belongings.ts';
 import { NOVAKS } from '../src/data/families.ts';
+import { NOVAK_LIFE } from '../src/data/life.ts';
 import { EN } from '../src/data/lang/en.ts';
 import { NOVAK_HOUSE } from '../src/data/maps/novak-house.ts';
 import { OBJECT_TYPES } from '../src/data/objects.ts';
@@ -21,6 +22,11 @@ export function livingSim(seed = 1): Sim {
 /** The whole family at home. */
 export function familySim(seed = 1, autonomy = true): Sim {
   return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy, language: EN, belongings: NOVAK_THINGS });
+}
+
+/** The whole family with the whole week: work and school, money, rituals, dreams and the Director (step 9). */
+export function fullSim(seed = 1, autonomy = true): Sim {
+  return new Sim({ map: NOVAK_HOUSE, objectTypes: OBJECT_TYPES, adverts: ADVERTS, people: NOVAKS, seed, autonomy, language: EN, belongings: NOVAK_THINGS, life: NOVAK_LIFE });
 }
 
 export function novakWorld(): World {
