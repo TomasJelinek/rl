@@ -200,7 +200,19 @@ export type EventKind =
   | 'brigade-called'
   | 'brigade'
   | 'fire-out'
-  | 'challenge';
+  | 'challenge'
+  // The chore rota and the curfew (section 10).
+  | 'rota'
+  | 'chore'
+  | 'chore-claimed'
+  | 'chore-told'
+  | 'chore-skipped'
+  | 'unfair'
+  | 'evening'
+  | 'curfew'
+  | 'slipped-out'
+  | 'got-away'
+  | 'grounded';
 
 /** What is worth remembering: these go into the Chronicle (docs/design.md section 2). */
 export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
@@ -278,6 +290,14 @@ export const NOTABLE: ReadonlySet<EventKind> = new Set<EventKind>([
   'brigade',
   'fire-out',
   'challenge',
+  // The chore rota and the curfew.
+  'chore-claimed',
+  'chore-skipped',
+  'unfair',
+  'curfew',
+  'slipped-out',
+  'got-away',
+  'grounded',
 ]);
 
 /**
@@ -497,7 +517,7 @@ export class Sim {
   /** The changing state as plain data. The start of the save format. */
   snapshot(): unknown {
     return {
-      version: 9,
+      version: 10,
       family: structuredClone(this.family),
       tick: this.tick,
       rng: this.rng.state,
@@ -553,7 +573,7 @@ export class Sim {
       family: FamilyState;
       [key: string]: unknown;
     };
-    if (s.version !== 9) throw new Error(`This save is from another version of the game (${s.version}).`);
+    if (s.version !== 10 && s.version !== 9) throw new Error(`This save is from another version of the game (${s.version}).`);
     if (s.characters.length !== this.characters.length || s.objects.length !== this.world.objects.length || s.doors.length !== this.world.doors.length) throw new Error('This save is of another household.');
     this.tick = s.tick;
     this.rng.state = s.rng;
@@ -591,6 +611,11 @@ export class Sim {
     put(this.events, data.events);
     put(this.chronicle, data.chronicle);
     this.family = s.family;
+    if (s.version === 9) {
+      // A save from before the chore rota and the curfew: nobody has a chore yet, and nobody is grounded.
+      Object.assign(this.family, { rota: [], rotaDay: -1, choresGiven: {}, choresDone: {}, choresSkipped: {} });
+      for (const c of this.characters) Object.assign(c, { grounded: 0, evening: null, waitingUp: null, lateWarned: -1 });
+    }
     this.talkCount = s.talkCount as number;
     this.dealCount = s.dealCount as number;
     this.saidCount = s.saidCount as number;

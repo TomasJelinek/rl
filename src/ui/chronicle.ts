@@ -75,6 +75,13 @@ export const CHRONICLE_ICONS: Partial<Record<EventKind, string>> = {
   brigade: '🚒',
   'fire-out': '🧯',
   challenge: '🏆',
+  'chore-claimed': '🧼',
+  'chore-skipped': '🧹',
+  unfair: '⚖️',
+  curfew: '🕙',
+  'slipped-out': '🌃',
+  'got-away': '😏',
+  grounded: '🚪',
   'prank-war': '⚔️',
 };
 

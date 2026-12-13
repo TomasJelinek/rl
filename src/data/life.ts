@@ -25,4 +25,13 @@ export const NOVAK_LIFE: LifeData = {
     { id: 'breakfast', name: 'Sunday breakfast', kind: 'meal', days: [6], at: 9, minutes: 45 },
   ],
   director: 0.5,
+  // The chores the parents hand out, a day at a time. Repairs are not on the rota: whoever is handiest sees to them.
+  chores: [
+    { id: 'cooking', name: 'the cooking', kind: 'cook', days: [0, 1, 2, 3, 4, 5, 6], from: 17.67, by: 18.5, youngest: 'teen' },
+    { id: 'dishes', name: 'the dishes', kind: 'task', type: 'dishwasher', action: 'run', days: [0, 1, 2, 3, 4, 5, 6], from: 19.25, by: 21, youngest: 'child' },
+    { id: 'laundry', name: 'the laundry', kind: 'task', type: 'washing_machine', action: 'laundry', days: [2, 5], from: 16, by: 20, youngest: 'teen' },
+    { id: 'cleaning', name: 'the cleaning', kind: 'clean', days: [5], from: 10, by: 13, youngest: 'child' },
+  ],
+  // Ema's evenings: mostly at the weekend, and home by nine on a school night.
+  evenings: { place: 'town', chance: [0.15, 0.15, 0.25, 0.15, 0.9, 0.6, 0.1], curfew: [21, 21, 21, 21, 22.5, 23, 21], grounded: 3 },
 };

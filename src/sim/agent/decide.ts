@@ -1,7 +1,8 @@
 import { blockedNow } from '../family/director.ts';
 import { skillFun } from '../family/growth.ts';
+import { choreAt, choreScore } from '../family/chores.ts';
 import { dinnerComing } from '../family/week.ts';
-import { dateAtTick } from '../core/calendar.ts';
+import { TICKS_PER_GAME_MINUTE, dateAtTick } from '../core/calendar.ts';
 import { fill } from '../core/text.ts';
 import { distanceMap } from '../path/astar.ts';
 import { passOf } from './walk.ts';
@@ -213,6 +214,8 @@ function nearest(world: World, dist: Float64Array, tiles: readonly TilePos[]): n
  * not someone else's room. Not whether they feel like it just now.
  */
 export function suits(sim: Sim, c: Character, object: WorldObject, action: ActionDef): boolean {
+  // A chore that is theirs and due is for them, whatever it is.
+  if (sim.life?.chores && choreAt(sim, c, object, action)) return true;
   if (action === REPAIR) return c.stage !== 'child';
   if (action.duty === 'homework') return c.stage !== 'adult';
   if (action.hidden || action.autonomous === false) return false;
@@ -240,6 +243,9 @@ export function appeal(sim: Sim, c: Character, object: WorldObject, action: Acti
 
 function plainAppeal(sim: Sim, c: Character, object: WorldObject, action: ActionDef): { score: number; why: string } | null {
   const { world, catalog, tick } = sim;
+  // A chore that is theirs and due (section 5; family/chores.ts).
+  const chore = sim.life?.chores ? choreScore(sim, c, object, action) : null;
+  if (chore) return chore;
   if (action === REPAIR) {
     // What they hold to be broken they set out to mend, and find out there if someone got to it first.
     if (!(object.broken || thinksBroken(c, object, tick)) || c.stage === 'child') return null;
@@ -261,6 +267,8 @@ function plainAppeal(sim: Sim, c: Character, object: WorldObject, action: Action
     let score = c.attributes.willpower * 1.1 - 1;
     if (owesHomework(sim, c)) score += 12;
     if (c.forbidden) score += 6;
+    // No going out before it is done.
+    if (c.evening?.state === 'wants') score += 6;
     return { score, why: owesHomework(sim, c) ? 'promised to' : 'homework is due' };
   }
   if (action.hidden || action.autonomous === false) return null;
@@ -272,6 +280,10 @@ function plainAppeal(sim: Sim, c: Character, object: WorldObject, action: Action
   const realSleep = action.sleep === true && action.until !== undefined;
   const ill = c.sick !== null && c.sick.kind !== 'hangover';
   if (realSleep && !night && c.needs.energy >= (ill ? RESTED : EXHAUSTED)) return null;
+  // Nobody goes to bed with a child still out (family/curfew.ts).
+  if (action.sleep && c.waitingUp !== null && c.needs.energy >= 8) return null;
+  // And nobody who is waited up for gets past them to bed.
+  if (realSleep && c.evening?.state === 'home' && c.evening.knownTo !== null && tick - c.evening.back < 15 * TICKS_PER_GAME_MINUTE && sim.characters[c.evening.knownTo]!.waitingUp === c.id) return null;
 
   if (action.cleans) {
     const dirt = dirtiestCleanable(world, object, action.cleans);

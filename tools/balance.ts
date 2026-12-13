@@ -53,6 +53,10 @@ const total = days * TICKS_PER_DAY;
 const transcript: string[] = [];
 let heard = 0;
 const wordsBy = sim.characters.map(() => 0);
+/** Evenings out, and how many of them ended after the curfew. */
+const wasOut = sim.characters.map(() => false);
+let eveningsOut = 0;
+let lateHome = 0;
 for (let t = 0; t < total; t++) {
   sim.step();
   // The log of what was said only keeps the latest: note each thing as it is said.
@@ -70,7 +74,11 @@ for (let t = 0; t < total; t++) {
     const report = reports[c.id]!;
     const task = c.task;
     let key: string;
-    if (c.away) key = c.away.kind === 'shop' ? 'Out shopping' : c.away.kind === 'work' ? 'At work' : 'At school';
+    const out = c.away?.kind === 'out';
+    if (out && !wasOut[c.id]) eveningsOut++;
+    if (!out && wasOut[c.id] && (c.evening?.late ?? 0) > 10) lateHome++;
+    wasOut[c.id] = out;
+    if (c.away) key = c.away.kind === 'shop' ? 'Out shopping' : c.away.kind === 'work' ? 'At work' : c.away.kind === 'out' ? 'Out for the evening' : 'At school';
     else if (!task) key = c.route.length > 0 ? 'Walking' : 'Idle';
     else if (task.phase === 'waiting') key = 'Waiting for the bathroom';
     else if (task.phase === 'going') key = 'Walking';
@@ -120,6 +128,14 @@ if (sim.life) {
   console.log(
     `  Growing: skills ${sim.characters.map((c) => `${c.name} ${SKILLS.filter((s) => c.skills[s] >= 0.05).map((s) => `${s} ${c.skills[s].toFixed(1)}`).join(' ') || '-'}`).join('; ')}; great days ×${n('great-day')}, coping ×${n('coping')}, meltdowns ×${n('meltdown')}`,
   );
+  if (sim.life.chores) {
+    console.log(
+      `  Chores: handed out ×${n('rota')}, done ×${n('chore')}, told to ×${n('chore-told')}, said it was done ×${n('chore-claimed')}, left undone ×${n('chore-skipped')}, unfair ×${n('unfair')}; this week ${sim.characters.map((c) => `${c.name} ${sim.family.choresDone[c.id] ?? 0}`).join(', ')}`,
+    );
+  }
+  if (sim.life.evenings) {
+    console.log(`  Evenings out: went out ×${eveningsOut}, home late ×${lateHome}, asked and the like ×${n('evening')}, curfew matters ×${n('curfew')}, climbed out ×${n('slipped-out')}, got away with it ×${n('got-away')}, grounded ×${n('grounded')}`);
+  }
   console.log(`  Dreams: dreamt ×${n('dream')}, told ×${n('dream-told')}, talked in their sleep ×${n('mumbled') + n('sleep-talk')} (heard ×${n('sleep-talk')}), whispered to ×${n('whispered')}`);
   console.log(
     `  The Director (${sim.family.director}): events ×${n('director')}, power cuts ×${n('power')}, storms ×${n('storm')}, scuffles ×${n('scuffle')}, separated ×${n('separated')}, fires ×${n('fire')}, doused ×${n('doused')}, burnt out ×${n('burnt-out')}, brigade ×${n('brigade')}; challenges met ×${n('challenge')}: ${Object.keys(sim.family.challenges).join(', ') || 'none'}`,

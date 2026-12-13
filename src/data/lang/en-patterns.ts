@@ -57,6 +57,11 @@ export const EN_PATTERNS: readonly string[] = [
   'Inform | k:define | {quote} means {means}.',
   'Inform | k:dinner | {p:dinner}!',
   'Inform | k:film | {p:film}!',
+  // The chore rota and the curfew (section 10).
+  'Inform | k:rota | {p:rota}.',
+  'Inform | k:did-it | {p:did-it}.',
+  'Inform | k:excuse | {p:excuse}.',
+  'Inform | k:deny-out | {p:deny-out}.',
   'Inform | k:dream reason | I dreamt that {C} and {R}.',
   'Inform | k:dream reason | {p:dream}. {C} and {R}.',
   'Inform | k:dream reason child | {p:dream}! {C}! And {R}!',
@@ -95,6 +100,8 @@ export const EN_PATTERNS: readonly string[] = [
   'Ask | k:where-item | {to,}where {is-O}?',
   'Ask | k:where-item | Has anyone seen {O}?',
   'Ask | k:out-there | What were you doing out there{,to}?',
+  'Ask | k:out | {p:ask-out}{,to}?',
+  'Ask | k:later | {p:ask-later}{,to}?',
   'Ask | k:out-there | {to,}where have you been?',
   'Ask | k:out-there irritated | Do you know what time it is{,to}?',
   // To the Voice (section 9.9).
@@ -146,6 +153,9 @@ export const EN_PATTERNS: readonly string[] = [
   'Request | k:let-in | {p:let-in}!',
   'Request | k:bed | {p:bed}{,to}.',
   'Request | k:bed hot | {p:bed}{,to}!',
+  'Request | k:chore | {p:chore}{,to}.',
+  'Request | k:chore hot | {p:chore}{,to}!',
+  'Request | k:on-time | {p:on-time}{,to}.',
   'Request | k:stop-it | {p:stop-it}!',
 
   // --- Offer, Promise, Threaten
@@ -306,6 +316,9 @@ export const EN_PATTERNS: readonly string[] = [
   'Disagree | k:offence | {p:stop}!',
   'Disagree | k:offence | {p:stop}! {p:groan}.',
   'Disagree | k:groan | {p:groan}.',
+  'Agree | k:out | {p:agree-out}{,to}.',
+  'Agree | k:later | {p:agree-later}.',
+  'Confess | k:late | {p:confess-late}.',
   'Disagree | k:dunno | {p:dunno}.',
   'Disagree | k:not-believe | {p:not-believe}.',
   'Disagree | k:not-believe hot | {p:not-believe}!',
@@ -321,6 +334,12 @@ export const EN_PATTERNS: readonly string[] = [
   'Refuse | k:first hot | {Topic} first!',
   'Refuse | k:mine | {p:mine}.',
   'Refuse | k:not-yet | {p:not-yet}.',
+  'Refuse | k:out | {p:refuse-out}{,to}.',
+  'Refuse | k:chore-first | {p:chore-first}{,to}.',
+  'Refuse | k:after | {p:after-this}{,to}.',
+  'Refuse | k:later | {p:refuse-later}.',
+  'Refuse | k:grounded | {p:grounded}{,to}.',
+  'Refuse | k:grounded hot | {p:grounded}{,to}!',
   'Refuse | k:punish | {p:punish}{,to}.',
   'Refuse | k:punish hot | {p:punish}!',
 ];

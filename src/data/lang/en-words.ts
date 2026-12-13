@@ -338,6 +338,22 @@ film phrase: Film night; The film is starting; Everyone to the sofa. Film night;
 dream phrase: I had the strangest dream; I had a dream last night; You will not believe what I dreamt; I had such a weird dream/teen; I had a funny dream/childish
 bed phrase: Bed; Time for bed; Off to bed; Bedtime; It is late. Bed; Lights out
 not-yet phrase: Five more minutes; Not yet; In a minute; Just five more minutes; I am not tired; But it is early/childish; Seriously/teen
+rota phrase: The chores for today are on the fridge; Everybody has a chore today; Here is who does what today; The chores are handed out. No arguing; I have written down who does what today
+chore phrase: Your chore; You have a chore to do; The chore will not do itself; Have you done your chore; You know what you have to do; There is a chore with your name on it
+did-it phrase: I have done it; It is done; Already done; All done/childish; Did it ages ago/teen; I did it. Honestly
+excuse phrase: The bus was late; I missed the bus; The bus never came; My phone died; I had to walk a friend home; There was no bus. I walked
+deny-out phrase: I was here all night; I was in my room; I never left the house; I was asleep. Honestly; I was in bed. Ask anyone
+ask-out phrase: Can I go out tonight; May I go out tonight/formal; Is it all right if I go out tonight; Can I go into town tonight; Everybody is going out tonight. Can I/teen; Can I go out. Please
+ask-later phrase: Can I have an hour more; One more hour. Please; Can I stay out a bit longer; Everybody else stays out later. Can I/teen; Can it be an hour later
+agree-out phrase: All right. Be home on time; Go on, then. Do not be late; Fine. Home on time, please; Have a good time. And be back on time; Yes. But not a minute late
+agree-later phrase: One hour. Not a minute more; All right. One hour more; Fine. An hour, and no more; Just this once. One hour
+refuse-out phrase: No. Not tonight; You are staying in tonight; Not tonight; No. You are staying in; No. And that is final
+refuse-later phrase: No. On time; Do not push it; The time stays as it is; No. And do not ask again; On time, or not at all
+chore-first phrase: Not until your work is done; Your work first; Finish what you have to do first; First the work, then the fun; Not before you have done your part
+after-this phrase: Afterwards; Not before we are done here; Later. This is family time; After, not before; We do this together first
+grounded phrase: You are grounded; You are not going anywhere; That is it. You are grounded; No going out for you; You are staying in. For days
+on-time phrase: Next time, be on time; Do not let it happen again; On time means on time; Once more and you are grounded; I was worried. Be on time
+confess-late phrase: I know. I am late. Sorry; I lost track of time. Sorry; Sorry. I should have been back; I forgot the time. I am sorry; I know what time it is. Sorry
 stop-it phrase: Stop it, both of you; Enough; That is enough; Break it up; Stop that at once; Hey. Stop it
 fire phrase: Fire; Fire. Fire; Help. Fire; It is burning; Something is burning; Fire in the house
 punish phrase: No screens for two days; That is two days without screens; No television and no games for two days; Two days without screens. Think about it

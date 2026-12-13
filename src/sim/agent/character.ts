@@ -1,4 +1,5 @@
 import type { FireRole } from '../family/director.ts';
+import type { Evening } from '../family/curfew.ts';
 import type { Dream } from '../family/dreams.ts';
 import type { Skills } from '../family/growth.ts';
 import type { Away, Outing } from '../family/week.ts';
@@ -426,6 +427,14 @@ export interface Character {
   whisper: Statement | null;
   /** What they are doing about the fire. */
   fire: FireRole | null;
+  /** No going out until this tick; 0 for free to (family/curfew.ts). */
+  grounded: number;
+  /** Tonight's going out, from wanting to until it has been had out. */
+  evening: Evening | null;
+  /** Whose coming home they are sitting up for. */
+  waitingUp: number | null;
+  /** When they were last let off with a telling-off for coming home late, or -1. */
+  lateWarned: number;
 
   // --- Truth, lies and humour (sections 8.5 and 8.6)
   /** What they are trying to get to the bottom of: who broke the vase. */
@@ -578,6 +587,10 @@ export function createCharacter(id: number, def: PersonDef, at: TilePos, bed: nu
     dreamt: -1,
     whisper: null,
     fire: null,
+    grounded: 0,
+    evening: null,
+    waitingUp: null,
+    lateWarned: -1,
     cases: [],
     seenAt: {},
     inRoom: null,

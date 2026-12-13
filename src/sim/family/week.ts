@@ -23,6 +23,8 @@ import type { Sim } from '../sim.ts';
 import { speak } from '../talk/speech.ts';
 import type { TilePos, WorldObject } from '../world/types.ts';
 import { challengeDinner } from './challenges.ts';
+import { cookToday, cooked, dueChore, updateChores, type Chore, type ChoreDef } from './chores.ts';
+import { backFromTown, clockOf, updateCurfew, type EveningsDef } from './curfew.ts';
 import { blockedNow, type Fire } from './director.ts';
 import { isGreatDay } from './growth.ts';
 
@@ -70,18 +72,24 @@ export interface LifeData {
   rituals: RitualDef[];
   /** How often the Director acts: 0 calm, 1 chaotic (section 12). */
   director: number;
+  /** The chores the parents hand out (family/chores.ts). Without them there is no rota. */
+  chores?: ChoreDef[];
+  /** The teenager's evenings out, and the curfew (family/curfew.ts). */
+  evenings?: EveningsDef;
 }
 
 export interface Away {
-  kind: 'work' | 'school' | 'shop';
+  kind: 'work' | 'school' | 'shop' | 'out';
   place: string;
   since: number;
   until: number;
   late: boolean;
+  /** Out without leave, and not by the door. */
+  sneaked?: boolean;
 }
 
 export interface Outing {
-  kind: 'work' | 'school' | 'shop';
+  kind: 'work' | 'school' | 'shop' | 'out';
   place: string;
   /** When they will be back. */
   back: number;
@@ -154,10 +162,17 @@ export interface FamilyState {
   scuffle: [number, number] | null;
   /** Who put the fire out. */
   fireFought: number | null;
+  /** Today's chores as they were handed out, and the day they are for (family/chores.ts). */
+  rota: Chore[];
+  rotaDay: number;
+  /** This week, by character id: chores given on the rota, jobs done about the house (on the rota or not), and chores left undone. */
+  choresGiven: Record<number, number>;
+  choresDone: Record<number, number>;
+  choresSkipped: Record<number, number>;
 }
 
 export function newFamily(life: LifeData | null): FamilyState {
-  return { bank: life?.bank ?? 0, raises: {}, ritual: null, shopTried: -HOUR * 24, trouble: 0, quietSince: 0, lastEvent: '', powerOut: 0, storm: 0, fires: [], fireBy: null, fireAlarm: false, brigade: 0, voiceLog: [], challenges: {}, oddsSince: -1, director: life?.director ?? 0.5, scuffle: null, fireFought: null };
+  return { bank: life?.bank ?? 0, raises: {}, ritual: null, shopTried: -HOUR * 24, trouble: 0, quietSince: 0, lastEvent: '', powerOut: 0, storm: 0, fires: [], fireBy: null, fireAlarm: false, brigade: 0, voiceLog: [], challenges: {}, oddsSince: -1, director: life?.director ?? 0.5, scuffle: null, fireFought: null, rota: [], rotaDay: -1, choresGiven: {}, choresDone: {}, choresSkipped: {} };
 }
 
 /** Far from everything: out of sight, out of earshot, out of reach. */
@@ -205,27 +220,40 @@ export function householdMoney(sim: Sim): number {
 // Leaving and coming home
 // ---------------------------------------------------------------------------
 
-function goAway(sim: Sim, c: Character, outing: Outing): void {
+/** Off the lot. `slipped` is what the log says of somebody who did not leave by the door. */
+export function goAway(sim: Sim, c: Character, outing: Outing, slipped: string | null = null): void {
   const late = sim.tick > outing.leaveBy;
   if (c.task) endTask(sim, c, false);
   stopWalking(c);
   c.outing = null;
   c.quest = null;
   c.away = { kind: outing.kind, place: outing.place, since: sim.tick, until: outing.back, late };
+  if (slipped !== null) c.away.sneaked = true;
   c.x = NOWHERE;
   c.y = NOWHERE;
   c.prevX = c.x;
   c.prevY = c.y;
   c.saying = null;
   c.react = null;
+  // Whoever was on the way over to them has nobody to go to; whoever was in the middle of something with them has had most of it, or not.
+  for (const other of sim.characters) {
+    const task = other.task;
+    if (other === c || !task || task.person !== c.id) continue;
+    const going = task.phase === 'going';
+    endTask(sim, other, !going && task.ticksLeft <= task.totalTicks / 2);
+    if (going) other.idleUntil = sim.tick + 2 * MINUTE;
+  }
   // What they were about to say, or be told, goes unsaid.
   for (let i = sim.cues.length - 1; i >= 0; i--) if (sim.cues[i]!.speaker === c.id || sim.cues[i]!.to === c.id) sim.cues.splice(i, 1);
-  sim.record('left', c, `${c.name} left for ${outing.place}${late ? ', late' : ''}.`, {});
+  if (slipped !== null) sim.record('slipped-out', c, slipped, {});
+  else sim.record('left', c, `${c.name} left for ${outing.place}${late ? ', late' : ''}.`, {});
 }
 
 function comeHome(sim: Sim, c: Character): void {
   const away = c.away!;
-  const exit = sim.life!.exit;
+  // Whoever went out the back way comes in the back way: straight to their own room.
+  const bed = away.sneaked && c.bed !== null ? sim.world.objects[c.bed]! : null;
+  const exit = bed?.useTiles[0] ?? sim.life!.exit;
   c.away = null;
   c.level = exit.level;
   c.height = exit.level;
@@ -238,6 +266,10 @@ function comeHome(sim: Sim, c: Character): void {
   c.goal = null;
   c.activity = 'idle';
   c.idleUntil = sim.tick;
+  if (away.kind === 'out') {
+    backFromTown(sim, c, away);
+    return;
+  }
   const hours = (sim.tick - away.since) / HOUR;
   const job = jobOf(sim, c);
   if (away.kind === 'shop') {
@@ -374,10 +406,12 @@ export function stepOuting(sim: Sim, c: Character): boolean {
   const outing = c.outing;
   if (!outing || !sim.life) return false;
   // Too late to go at all: an hour of the day left, or the shops given up on.
-  if (outing.kind === 'shop' ? sim.tick > outing.leaveBy : sim.tick >= outing.back - HOUR) {
+  if (outing.kind === 'shop' || outing.kind === 'out' ? sim.tick > outing.leaveBy : sim.tick >= outing.back - HOUR) {
     c.outing = null;
     // The shopping is tried again within the hour.
     if (outing.kind === 'shop') sim.family.shopTried = sim.tick - 2 * HOUR;
+    // No way out of the house: the evening is spent in.
+    else if (outing.kind === 'out') c.evening = null;
     else {
       addStress(sim, c, 10);
       sim.record('stayed-home', c, `${c.name} never got to ${outing.place} today.`, {});
@@ -485,6 +519,11 @@ function payDay(sim: Sim): void {
     for (const child of sim.characters) {
       const sum = life.pocketMoney[child.name];
       if (!sum) continue;
+      if ((sim.family.choresSkipped[child.id] ?? 0) >= 2) {
+        sim.record('pocket-money', child, `No pocket money for ${child.name} this week: the chores were left undone.`, {});
+        addMoodlet(sim, child, { id: 'docked', label: 'no pocket money this week', value: -5, hours: 12 });
+        continue;
+      }
       if (child.forbidden?.punished) {
         sim.record('pocket-money', child, `No pocket money for ${child.name} this week.`, {});
         addMoodlet(sim, child, { id: 'docked', label: 'no pocket money this week', value: -5, hours: 12 });
@@ -550,13 +589,15 @@ function prepare(sim: Sim, ritual: RitualDef, start: number): void {
 /** How often a cook is looked for before the family gives up on a cooked dinner. */
 const COOK_TRIES = 4;
 
-/** Whoever cooks best of those who are free. Asked again, a few times, until somebody is at the stove. */
+/** Whoever has the cooking today, if they are free; otherwise whoever cooks best of those who are. Asked again, a few times, until somebody is at the stove. */
 function findCook(sim: Sim, ritual: RitualDef, state: RitualState): void {
   state.cook = null;
   state.tries++;
+  const turn = cookToday(sim);
+  const rank = (c: Character): number => (c.id === turn ? 100 : 0) + (c.stage === 'adult' ? 10 : 0) + c.skills.cooking;
   const cooks = sim.characters
     .filter((c) => c.stage !== 'child' && callable(sim, c) && !c.sick && c.skills.cooking >= 1 && !NEEDS.some((need) => c.alarms[need]))
-    .sort((a, b) => (b.stage === 'adult' ? 10 : 0) + b.skills.cooking - ((a.stage === 'adult' ? 10 : 0) + a.skills.cooking) || a.id - b.id);
+    .sort((a, b) => rank(b) - rank(a) || a.id - b.id);
   for (const cook of cooks) {
     if (!sendTo(sim, cook, 'stove', 'cook-dinner', `${ritual.name} for everyone`)) continue;
     state.cook = cook.id;
@@ -636,7 +677,10 @@ function updateRituals(sim: Sim): void {
   if (state && !state.done) {
     const ritual = life.rituals.find((r) => r.id === state.id)!;
     const cook = state.cook === null ? null : sim.characters[state.cook]!;
-    if (!state.ready && cook && did(cook, 'stove.cook-dinner', state.prep)) state.ready = true;
+    if (!state.ready && cook && did(cook, 'stove.cook-dinner', state.prep)) {
+      state.ready = true;
+      cooked(sim, cook);
+    }
     // Nobody at the stove, or the cook was called away: somebody else, while there is still time.
     if (!state.ready && ritual.kind === 'meal' && sim.tick % (5 * MINUTE) === 0 && sim.tick < state.start && state.tries < COOK_TRIES && (!cook || !doing(sim, cook, 'stove', 'cook-dinner'))) findCook(sim, ritual, state);
     if (sim.tick >= state.start) {
@@ -693,6 +737,10 @@ function sendToBed(sim: Sim): void {
     if (child.stage === 'adult' || !about(child) || child.task?.commanded || child.outing || child.fire) continue;
     // Past four in the morning a child who is up is up early, not up late.
     if (now < bedtime(sim, child) + 0.25 || now >= 28) continue;
+    // First the dishes, if they are theirs tonight; and whoever has just come in late hears about that first.
+    const chore = dueChore(sim, child);
+    if (chore && !chore.claimed) continue;
+    if (child.evening?.state === 'home' && sim.tick - child.evening.back < 20 * MINUTE) continue;
     if (child.task && sim.catalog.find(sim.world.objects[child.task.object ?? -1]?.type.id ?? '', child.task.action)?.sleep) continue;
     const parent = witnesses(sim, child).find((p) => child.relations[p.id]?.role === 'parent' && !p.meltdown);
     if (!parent) continue;
@@ -763,6 +811,8 @@ export function updateWeek(sim: Sim): void {
     c.outing = { kind: jobOf(sim, c)!.kind, place, back: tickOfHour(sim, shift[1]) + 20 * MINUTE, leaveBy: sim.tick + 40 * MINUTE, retry: 0 };
   }
   updateRituals(sim);
+  updateChores(sim);
+  updateCurfew(sim);
   if (sim.tick % (5 * MINUTE) === 0) sendToBed(sim);
   if (sim.tick % HOUR === 0) {
     payDay(sim);
@@ -782,6 +832,7 @@ export function updateWeek(sim: Sim): void {
 /** For the status line: "at work until 16:30". */
 export function awayText(c: Character): string | null {
   if (!c.away) return null;
+  if (c.away.kind === 'out') return c.away.sneaked ? 'out without leave' : `out in ${c.away.place}${c.evening ? `, due home by ${clockOf(c.evening.curfew)}` : ''}`;
   const date = dateAtTick(c.away.until);
   const until = `${String(date.hour).padStart(2, '0')}:${String(date.minute).padStart(2, '0')}`;
   const where = c.away.kind === 'work' ? 'at work' : c.away.kind === 'school' ? 'at school' : 'out shopping';

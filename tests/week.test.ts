@@ -217,10 +217,10 @@ describe('a week with work and school in it (design 10.1)', () => {
     for (const day of [MON, 1, 3, FRI]) out(HANA, day, 7.5);
     expect(kept.length).toBeLessThanOrEqual(3);
     expect(hoursAway[WED]![HANA]).toBeLessThan(3);
-    // At the weekend only the shopping takes anyone out.
+    // At the weekend only the shopping takes anyone out, and Ema's evenings.
     for (const day of [SAT, SUN]) {
-      for (const c of sim.characters) expect(hoursAway[day]![c.id], `${c.name}, day ${day}`).toBeLessThan(2.5);
-      expect(hoursAway[day]![EMA]).toBe(0);
+      for (const c of sim.characters) if (c.id !== EMA) expect(hoursAway[day]![c.id], `${c.name}, day ${day}`).toBeLessThan(2.5);
+      expect(hoursAway[day]![EMA]).toBeLessThan(5);
       expect(hoursAway[day]![TOM]).toBe(0);
       expect(on('alarm', day)).toHaveLength(0);
     }
@@ -1268,11 +1268,11 @@ describe('saving and loading (design 12)', () => {
     sim.run(HOUR);
     const text = sim.save();
     expect(typeof text).toBe('string');
-    expect(JSON.parse(text).state.version).toBe(9);
+    expect(JSON.parse(text).state.version).toBe(10);
     const alone = familySim(1);
     alone.characters.pop();
     expect(() => alone.load(text)).toThrow(/another household/);
-    expect(() => sim.load(text.replace('"version":9', '"version":8'))).toThrow(/another version/);
+    expect(() => sim.load(text.replace('"version":10', '"version":8'))).toThrow(/another version/);
   });
 
   it('is the same week every time for the same seed', () => {

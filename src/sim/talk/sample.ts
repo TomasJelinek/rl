@@ -206,6 +206,23 @@ export function sampleThoughts(sim: Sim): Sample[] {
       short('Inform', 'film');
       short('Request', 'bed');
       short('Request', 'stop-it');
+      // The chore rota and the curfew.
+      short('Inform', 'rota');
+      short('Request', 'chore');
+      short('Inform', 'did-it');
+      short('Ask', 'out');
+      short('Ask', 'later');
+      short('Agree', 'out');
+      short('Agree', 'later');
+      short('Refuse', 'out');
+      short('Refuse', 'later');
+      short('Refuse', 'chore-first');
+      short('Refuse', 'after');
+      short('Refuse', 'grounded');
+      short('Request', 'on-time');
+      short('Inform', 'excuse');
+      short('Inform', 'deny-out');
+      short('Confess', 'late');
       short('Complain', 'fire');
       add([{ act: 'Inform', kind: 'dream', tone: 'playful', link: 'and', content: { subject: find('fridge'), verb: 'chase', object: I, time: 'past' }, reason: { subject: third, verb: 'eat', object: find('sofa'), time: 'past' } }]);
       add([{ act: 'Inform', kind: 'dream', tone: 'afraid', link: 'and', content: { subject: I, verb: 'hug', object: find('bathtub'), time: 'past' }, reason: { subject: find('tv'), verb: 'hug', object: third, time: 'past' } }]);

@@ -1,5 +1,6 @@
 import { capitalise } from '../core/text.ts';
 import { challengeTidy } from '../family/challenges.ts';
+import { choreDone } from '../family/chores.ts';
 import { blockedNow } from '../family/director.ts';
 import { practise } from '../family/growth.ts';
 import { awayText, outingText, stepOuting } from '../family/week.ts';
@@ -869,6 +870,8 @@ function finishTask(sim: Sim, c: Character, task: Task, finished: boolean): void
   c.recent[key] = (c.recent[key] ?? 0) + 1;
   // Something done: what praise would be for, and what the Voice may have promised something for.
   voiceDone(sim, c, object, action);
+  // And what the rota may have asked for.
+  choreDone(sim, c, object, action);
   // A run shakes the pockets.
   if (action.id === 'jog') maybeDrop(sim, c, 0.06);
 

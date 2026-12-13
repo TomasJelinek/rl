@@ -1,6 +1,8 @@
 import type { Character } from '../sim/agent/character.ts';
 import { dateAtTick, formatClock } from '../sim/core/calendar.ts';
 import { CHALLENGES, challengeText } from '../sim/family/challenges.ts';
+import { choresDone, choresOf } from '../sim/family/chores.ts';
+import { eveningText } from '../sim/family/curfew.ts';
 import { SKILLS, isGreatDay } from '../sim/family/growth.ts';
 import { householdMoney } from '../sim/family/week.ts';
 import { NOTABLE, type EventKind, type Sim, type SimEvent } from '../sim/sim.ts';
@@ -60,7 +62,23 @@ export function lifeConditions(sim: Sim, c: Character): string[] {
   const lines: string[] = [];
   if (isGreatDay(sim, c)) lines.push('🌞 One of those days when everything works');
   if (c.fire) lines.push(c.fire.role === 'fight' ? '🧯 Fighting the fire' : c.fire.role === 'freeze' ? '😱 Frozen at the sight of the fire' : c.fire.role === 'watch' ? '😮 Watching the fire' : '🏃 Getting out of the house');
-  if (c.forbidden?.punished) lines.push('⛔ No screens: grounded');
+  if (c.forbidden?.punished) lines.push('⛔ No screens, as a punishment');
+  if (c.grounded > sim.tick) lines.push(`🚪 Grounded until ${dateAtTick(c.grounded).weekday}`);
+  const evening = eveningText(sim, c);
+  if (evening) lines.push(`🌆 ${evening.charAt(0).toUpperCase()}${evening.slice(1)}`);
+  // Today's chores, as the rota has them (section 10).
+  const clock = (tick: number): string => formatClock(dateAtTick(tick));
+  for (const { chore, def } of choresOf(sim, c)) {
+    if (chore.state === 'open') lines.push(chore.claimed ? `🧼 Says ${def.name} ${/s$/.test(def.name) ? 'are' : 'is'} done` : `🧹 Has ${def.name} today${sim.tick >= chore.from ? ', due' : ''} by ${clock(chore.until)}`);
+    else if (chore.state === 'done') lines.push(chore.doneBy === c.id ? `✅ Did ${def.name}` : `🧹 Had ${def.name}; ${sim.characters[chore.doneBy!]!.name} did ${/s$/.test(def.name) ? 'them' : 'it'}`);
+    else if (chore.state === 'skipped') lines.push(`🧹 Left ${def.name} undone`);
+  }
+  for (const chore of sim.family.rota) {
+    if (chore.who !== c.id || chore.cover === null || chore.state !== 'open') continue;
+    const def = sim.life?.chores?.find((d) => d.id === chore.id);
+    if (def) lines.push(`🧹 Doing ${def.name} for ${sim.characters[chore.cover]!.name}`);
+  }
+  if (sim.life?.chores && choresDone(sim, c) > 0) lines.push(`🧺 ${choresDone(sim, c)} ${choresDone(sim, c) === 1 ? 'chore' : 'chores'} done this week`);
   return lines;
 }
 
